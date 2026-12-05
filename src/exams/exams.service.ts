@@ -95,11 +95,13 @@ export class ExamsService {
 
   async create(dto: CreateExamDto, user: JwtUser) {
     await this.assertCategory(dto.category);
-    const exam = await this.exams.create({
+    const exam = new this.exams({
       ...dto,
       instructor: user.sub,
       isPublished: false,
     });
+    this.assertSettings(exam);
+    await exam.save();
     return { data: { exam } };
   }
 
@@ -107,6 +109,7 @@ export class ExamsService {
     const exam = await this.getEditable(id, user);
     if (dto.category) await this.assertCategory(dto.category);
     exam.set(dto);
+    this.assertSettings(exam);
     await exam.save();
     return { data: { exam } };
   }
@@ -146,6 +149,18 @@ export class ExamsService {
       throw new ForbiddenException('You can only edit your own exams');
     }
     return exam;
+  }
+
+  /** Rules spanning several fields, checked after the update is applied. */
+  private assertSettings(exam: ExamDocument) {
+    if (exam.startsAt && exam.endsAt && exam.endsAt <= exam.startsAt) {
+      throw new BadRequestException('The end date must be after the start date');
+    }
+    if (exam.showAnswers === 'after_end' && !exam.endsAt) {
+      throw new BadRequestException(
+        'Set an end date to show answers after the exam ends',
+      );
+    }
   }
 
   private async assertCategory(id: string) {

@@ -3,6 +3,7 @@ import { Type } from 'class-transformer';
 import {
   IsArray,
   IsBoolean,
+  IsDateString,
   IsIn,
   IsInt,
   IsMongoId,
@@ -14,7 +15,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { DIFFICULTIES } from '../schemas/exam.schema.js';
+import { DIFFICULTIES, SHOW_ANSWERS } from '../schemas/exam.schema.js';
 
 /** All fields are required so a PATCH replaces the whole setting consistently. */
 export class ProctoringDto {
@@ -46,6 +47,11 @@ export class CreateExamDto {
   @ValidateNested()
   @Type(() => ProctoringDto)
   proctoring?: ProctoringDto;
+  /** ISO dates; null removes the limit. */
+  @IsOptional() @IsDateString() startsAt?: string | null;
+  @IsOptional() @IsDateString() endsAt?: string | null;
+  @IsOptional() @IsBoolean() showScore?: boolean;
+  @IsOptional() @IsIn(SHOW_ANSWERS) showAnswers?: (typeof SHOW_ANSWERS)[number];
 }
 
 export class UpdateExamDto extends PartialType(CreateExamDto) {}

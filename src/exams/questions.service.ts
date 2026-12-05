@@ -8,6 +8,7 @@ import { ExamDocument } from './schemas/exam.schema.js';
 import { QuestionFields, questionError } from './schemas/question.schema.js';
 import { QuestionDto, UpdateQuestionDto } from './dto/question.dto.js';
 import type { JwtUser } from '../common/types.js';
+import { parseDocx } from './docx-import.js';
 
 /** Every method returns the whole updated exam, so the editor can re-render from one response. */
 @Injectable()
@@ -75,6 +76,26 @@ export class QuestionsService {
     if (errors.length) throw new BadRequestException(errors.join('; '));
     exam.questions.push(...questions);
     return this.save(exam);
+  }
+
+  async importDocx(examId: string, file: Buffer, user: JwtUser) {
+    await this.exams.getEditable(examId, user);
+    // .docx files are zip archives
+    if (file.subarray(0, 2).toString('latin1') !== 'PK') {
+      throw new BadRequestException(
+        'This is not a .docx file. In Word, use File → Save As → Word Document (.docx).',
+      );
+    }
+    let result;
+    try {
+      result = await parseDocx(file);
+    } catch {
+      throw new BadRequestException('Could not read this Word file');
+    }
+    if (!result.questions.length && !result.errors.length) {
+      throw new BadRequestException('No questions found in this file');
+    }
+    return { data: result };
   }
 
   private validate(q: QuestionFields) {

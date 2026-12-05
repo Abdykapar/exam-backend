@@ -4,6 +4,10 @@ import { Question, QuestionSchema } from './question.schema.js';
 
 export const DIFFICULTIES = ['Beginner', 'Intermediate', 'Advanced'] as const;
 
+/** When students may see the correct answers to a finished attempt. */
+export const SHOW_ANSWERS = ['never', 'after_submit', 'after_end'] as const;
+export type ShowAnswers = (typeof SHOW_ANSWERS)[number];
+
 /** Anti-cheating settings for online attempts. Off by default so existing exams are unaffected. */
 @Schema({ _id: false })
 export class ExamProctoring {
@@ -46,6 +50,13 @@ export class Exam {
   @Prop({ default: false }) shuffleQuestions: boolean;
   @Prop({ default: false }) shuffleOptions: boolean;
   @Prop({ default: 0 }) maxAttempts: number; // 0 = unlimited
+  /** Optional availability window. Attempts can't start outside it and are cut off at endsAt. */
+  @Prop({ type: Date, default: null }) startsAt: Date | null;
+  @Prop({ type: Date, default: null }) endsAt: Date | null;
+  /** Read live (not snapshotted), so teachers can release scores/answers later. */
+  @Prop({ default: true }) showScore: boolean;
+  @Prop({ type: String, enum: SHOW_ANSWERS, default: 'after_submit' })
+  showAnswers: ShowAnswers;
   @Prop({ type: ExamProctoringSchema, default: () => ({}) })
   proctoring: ExamProctoring;
   @Prop({ default: false, index: true }) isPublished: boolean;
@@ -58,6 +69,40 @@ export function perQuestionDuration(questions: { timeLimit?: number }[]) {
   const seconds = questions.reduce((s, q) => s + (q.timeLimit ?? 60), 0);
   return Math.max(1, Math.ceil(seconds / 60));
 }
+
+/** Why the exam can't be started now, or null when it is open. */
+export function windowError(
+  exam: Pick<Exam, 'startsAt' | 'endsAt'>,
+  now = Date.now(),
+): string | null {
+  if (exam.startsAt && now < exam.startsAt.getTime()) {
+    return 'This exam has not opened yet';
+  }
+  if (exam.endsAt && now >= exam.endsAt.getTime()) {
+    return 'This exam has closed';
+  }
+  return null;
+}
+
+/** What a student may see of their finished attempt. */
+export function resultVisibility(
+  exam: Pick<Exam, 'showScore' | 'showAnswers' | 'endsAt'> | null,
+  now = Date.now(),
+) {
+  if (!exam) return { score: true, answers: true, answersFrom: null };
+  const mode = exam.showAnswers ?? 'after_submit';
+  const endsAt = exam.endsAt ?? null;
+  return {
+    score: exam.showScore ?? true,
+    answers:
+      mode === 'after_submit' ||
+      (mode === 'after_end' && !!endsAt && now >= endsAt.getTime()),
+    /** Set while answers are waiting for the end date. */
+    answersFrom:
+      mode === 'after_end' && endsAt && now < endsAt.getTime() ? endsAt : null,
+  };
+}
+export type ResultVisibility = ReturnType<typeof resultVisibility>;
 
 export type ExamDocument = HydratedDocument<Exam>;
 export const ExamSchema = SchemaFactory.createForClass(Exam);

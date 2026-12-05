@@ -6,6 +6,7 @@ import { Attempt, AttemptStatus } from '../attempts/schemas/attempt.schema.js';
 type PopulatedExam = {
   _id: Types.ObjectId;
   category?: { name: string };
+  showScore?: boolean;
 } | null;
 
 @Injectable()
@@ -19,18 +20,22 @@ export class DashboardService {
       .sort({ submittedAt: -1 })
       .populate({
         path: 'exam',
-        select: 'category',
+        select: 'category showScore',
         populate: { path: 'category', select: 'name' },
       })
       .lean();
 
-    const scores = done.map((a) => a.score);
+    // Exams that hide scores don't count towards score stats
+    const scoreShown = (a: (typeof done)[number]) =>
+      (a.exam as unknown as PopulatedExam)?.showScore !== false;
+    const graded = done.filter(scoreShown);
+    const scores = graded.map((a) => a.score);
     const stats = {
       examsTaken: done.length,
       avgScore: scores.length
         ? Math.round(scores.reduce((s, x) => s + x, 0) / scores.length)
         : 0,
-      certificates: done.filter((a) => a.passed).length,
+      certificates: graded.filter((a) => a.passed).length,
       studyHours:
         Math.round(
           (done.reduce((s, a) => s + a.timeTakenSeconds, 0) / 3600) * 10,
@@ -44,9 +49,10 @@ export class DashboardService {
         examTitle: a.examTitle,
         emoji: a.examEmoji,
         category: exam?.category?.name ?? '',
-      score: a.score,
-      passed: a.passed,
-      submittedAt: a.submittedAt,
+        ...(scoreShown(a)
+          ? { score: a.score, passed: a.passed }
+          : { scoreHidden: true }),
+        submittedAt: a.submittedAt,
         timeTakenSeconds: a.timeTakenSeconds,
       };
     });

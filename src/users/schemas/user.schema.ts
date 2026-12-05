@@ -19,6 +19,11 @@ export class User {
   @Prop() bio?: string;
   @Prop() avatar?: string;
   @Prop({ default: false }) isGuest: boolean;
+  /**
+   * Guests only: exam id + normalised name. Rejoining with the same name reuses
+   * the guest, so attempt limits apply across joins.
+   */
+  @Prop({ unique: true, sparse: true }) guestKey?: string;
 }
 
 export type UserDocument = HydratedDocument<User>;

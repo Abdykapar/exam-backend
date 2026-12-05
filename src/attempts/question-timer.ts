@@ -11,7 +11,13 @@ type Timed = Pick<
   | 'questionStartedAt'
   | 'startedAt'
   | 'expiresAt'
+  | 'closesAt'
 >;
+
+/** Caps a deadline at the exam's end date, if it has one. */
+export function capAtClose(at: number, closesAt?: Date | null): Date {
+  return new Date(closesAt ? Math.min(at, closesAt.getTime()) : at);
+}
 
 const limitMs = (q: { timeLimit?: number }) => (q.timeLimit ?? 60) * 1000;
 
@@ -24,7 +30,10 @@ export function remainingMs(questions: { timeLimit?: number }[], from: number) {
 export function startQuestion(a: Timed, index: number, at: Date) {
   a.currentQuestion = index;
   a.questionStartedAt = at;
-  a.expiresAt = new Date(at.getTime() + remainingMs(a.questions, index));
+  a.expiresAt = capAtClose(
+    at.getTime() + remainingMs(a.questions, index),
+    a.closesAt,
+  );
 }
 
 /**
@@ -55,7 +64,7 @@ export function questionDeadline(a: Timed): Date | null {
   const q = a.questions[a.currentQuestion];
   if (!q) return null;
   const start = a.questionStartedAt ?? a.startedAt;
-  return new Date(start.getTime() + limitMs(q));
+  return capAtClose(start.getTime() + limitMs(q), a.closesAt);
 }
 
 /** Earlier answers are locked: only the current question's answer is taken from the client. */

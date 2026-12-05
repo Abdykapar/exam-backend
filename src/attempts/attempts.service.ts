@@ -14,7 +14,12 @@ import {
   AttemptDocument,
   AttemptStatus,
 } from './schemas/attempt.schema.js';
-import { Exam, ExamDocument } from '../exams/schemas/exam.schema.js';
+import {
+  Exam,
+  ExamDocument,
+  resultVisibility,
+  windowError,
+} from '../exams/schemas/exam.schema.js';
 import type { Question } from '../exams/schemas/question.schema.js';
 import { Role, User } from '../users/schemas/user.schema.js';
 import {
@@ -35,7 +40,12 @@ import {
   mergeCurrentAnswer,
   startQuestion,
 } from './question-timer.js';
-import { toResultView, toTakingView } from './attempt.mapper.js';
+import {
+  toResultView,
+  toTakingView,
+  withoutScore,
+} from './attempt.mapper.js';
+import { capAtClose } from './question-timer.js';
 import {
   ProctoringService,
   type ClientInfo,
@@ -48,6 +58,10 @@ const GUEST_TOKEN_TTL_S = 24 * 60 * 60;
 const sha = (s: string) => createHash('sha256').update(s).digest();
 const passwordMatches = (given: string | undefined, expected: string) =>
   given != null && timingSafeEqual(sha(given.trim()), sha(expected));
+
+const normName = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+export const guestKey = (examId: string, firstName: string, lastName: string) =>
+  `${examId}:${normName(firstName)}|${normName(lastName)}`;
 
 @Injectable()
 export class AttemptsService {
@@ -68,19 +82,58 @@ export class AttemptsService {
     if (!passwordMatches(dto.password, exam.accessPassword)) {
       throw new ForbiddenException('Incorrect exam password');
     }
-    const user = await this.users.create({
-      firstName: dto.firstName.trim(),
-      lastName: dto.lastName.trim(),
-      // Email is unique and required; guests get a placeholder that can't receive mail or log in
-      email: `guest-${new Types.ObjectId().toString()}@guest.invalid`,
-      role: Role.Student,
-      isGuest: true,
-    });
+    const closed = windowError(exam);
+    if (closed) throw new ForbiddenException(closed);
+    const user = await this.findOrCreateGuest(exam, dto);
     const token = await this.jwt.signAsync(
       { sub: user.id, role: user.role, exam: exam.id },
       { expiresIn: GUEST_TOKEN_TTL_S },
     );
     return { token, data: { user } };
+  }
+
+  /**
+   * The same name on the same exam is the same guest, so a student can't get
+   * around the attempt limit by joining again. They also get back to an
+   * unfinished attempt after losing their session.
+   */
+  private async findOrCreateGuest(exam: ExamDocument, dto: JoinExamDto) {
+    const key = guestKey(exam.id, dto.firstName, dto.lastName);
+    let user = await this.users.findOne({ guestKey: key });
+    if (!user) {
+      try {
+        user = await this.users.create({
+          firstName: dto.firstName.trim(),
+          lastName: dto.lastName.trim(),
+          // Email is unique and required; guests get a placeholder that can't receive mail or log in
+          email: `guest-${new Types.ObjectId().toString()}@guest.invalid`,
+          role: Role.Student,
+          isGuest: true,
+          guestKey: key,
+        });
+      } catch (err) {
+        // Two joins with the same name at once: use the one that won
+        if ((err as { code?: number }).code !== 11000) throw err;
+        user = await this.users.findOne({ guestKey: key });
+        if (!user) throw err;
+      }
+    }
+    if (exam.maxAttempts > 0) {
+      const [used, open] = await Promise.all([
+        this.attempts.countDocuments({ user: user._id, exam: exam._id }),
+        this.attempts.exists({
+          user: user._id,
+          exam: exam._id,
+          status: AttemptStatus.InProgress,
+        }),
+      ]);
+      if (!open && used >= exam.maxAttempts) {
+        throw new ForbiddenException(
+          'Someone with this name has already taken this exam',
+        );
+      }
+    }
+    return user;
   }
 
   async start(examId: string, user: JwtUser, password?: string) {
@@ -100,6 +153,8 @@ export class AttemptsService {
 
     if (!attempt) {
       this.assertCanEnter(exam, user, password);
+      const closed = windowError(exam);
+      if (closed) throw new ForbiddenException(closed);
       const previous = await this.attempts.countDocuments({
         user: userId,
         exam: examId,
@@ -122,7 +177,11 @@ export class AttemptsService {
         questions,
         totalQuestions: questions.length,
         startedAt: now,
-        expiresAt: new Date(now.getTime() + exam.duration * 60_000),
+        expiresAt: capAtClose(
+          now.getTime() + exam.duration * 60_000,
+          exam.endsAt,
+        ),
+        closesAt: exam.endsAt,
         // Snapshot, so editing the exam mid-attempt can't change the rules
         proctoring: exam.proctoring,
         perQuestionTiming: exam.perQuestionTiming,
@@ -177,7 +236,7 @@ export class AttemptsService {
       throw new BadRequestException('This exam does not use per-question timing');
     }
     if (attempt.status !== AttemptStatus.InProgress || (await this.refresh(attempt))) {
-      return { data: toResultView(attempt) };
+      return { data: await this.resultView(attempt) };
     }
     if (dto.index === attempt.currentQuestion) {
       attempt.answers = this.acceptAnswers(attempt, dto);
@@ -186,11 +245,11 @@ export class AttemptsService {
     }
     const gap = await this.proctoring.checkHeartbeatGap(attempt, client);
     if (gap && gap.status !== AttemptStatus.InProgress) {
-      return { data: toResultView(await this.getOwn(id, userId)) };
+      return { data: await this.resultView(await this.getOwn(id, userId)) };
     }
     if (allQuestionsDone(attempt)) {
       await this.finish(attempt, false);
-      return { data: toResultView(attempt) };
+      return { data: await this.resultView(attempt) };
     }
     return { data: toTakingView(attempt) };
   }
@@ -203,9 +262,9 @@ export class AttemptsService {
   ) {
     const attempt = await this.getOwn(id, userId);
     if (attempt.status !== AttemptStatus.InProgress) {
-      return { data: toResultView(attempt) }; // idempotent
+      return { data: await this.resultView(attempt) }; // idempotent
     }
-    if (await this.refresh(attempt)) return { data: toResultView(attempt) };
+    if (await this.refresh(attempt)) return { data: await this.resultView(attempt) };
     const late = this.isExpired(attempt);
     // Late submissions are graded from the last autosave
     if (!late) {
@@ -215,10 +274,10 @@ export class AttemptsService {
     // Log a final unexplained gap for the teacher; it may also hit the limit
     const gap = await this.proctoring.checkHeartbeatGap(attempt, client);
     if (gap && gap.status !== AttemptStatus.InProgress) {
-      return { data: toResultView(await this.getOwn(id, userId)) };
+      return { data: await this.resultView(await this.getOwn(id, userId)) };
     }
     await this.finish(attempt, late || !!dto.timedOut);
-    return { data: toResultView(attempt) };
+    return { data: await this.resultView(attempt) };
   }
 
   async findOne(id: string, userId: string) {
@@ -226,7 +285,7 @@ export class AttemptsService {
     if (attempt.status === AttemptStatus.InProgress && !(await this.refresh(attempt))) {
       return { data: toTakingView(attempt) };
     }
-    return { data: toResultView(attempt) };
+    return { data: await this.resultView(attempt) };
   }
 
   async listMine(userId: string) {
@@ -235,7 +294,40 @@ export class AttemptsService {
       .select('-questions -answers')
       .sort({ createdAt: -1 })
       .lean();
-    return { data: { attempts } };
+    const hidden = new Set(
+      (
+        await this.exams
+          .find({ _id: { $in: [...new Set(attempts.map((a) => a.exam))] } })
+          .select('showScore')
+          .lean()
+      )
+        .filter((e) => e.showScore === false)
+        .map((e) => String(e._id)),
+    );
+    return {
+      data: {
+        attempts: attempts.map((a) =>
+          hidden.has(String(a.exam)) ? withoutScore(a) : a,
+        ),
+      },
+    };
+  }
+
+  /** The result view, with what the exam's current settings let the student see. */
+  private async resultView(attempt: AttemptDocument) {
+    const exam = await this.exams
+      .findById(attempt.exam)
+      .select('showScore showAnswers startsAt endsAt maxAttempts isPublished')
+      .lean();
+    let retakeAllowed = !!exam?.isPublished && !windowError(exam);
+    if (retakeAllowed && exam!.maxAttempts > 0) {
+      const used = await this.attempts.countDocuments({
+        user: attempt.user,
+        exam: attempt.exam,
+      });
+      retakeAllowed = used < exam!.maxAttempts;
+    }
+    return toResultView(attempt, resultVisibility(exam), retakeAllowed);
   }
 
   /**

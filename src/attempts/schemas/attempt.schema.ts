@@ -66,6 +66,8 @@ export class Attempt {
   @Prop({ default: 0 }) currentQuestion: number;
   @Prop() questionStartedAt?: Date;
   @Prop({ required: true }) expiresAt: Date;
+  /** The exam's end date at start: the attempt can't run past it. */
+  @Prop({ type: Date, default: null }) closesAt?: Date | null;
   @Prop() submittedAt?: Date;
 
   // Proctoring (counted on the server, never trusted from the client)

@@ -1,12 +1,17 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
+  HttpCode,
   Param,
   Patch,
   Post,
   Put,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { QuestionsService } from './questions.service.js';
 import {
@@ -44,6 +49,21 @@ export class QuestionsController {
     @CurrentUser() u: JwtUser,
   ) {
     return this.service.bulk(id, dto.questions, u);
+  }
+
+  /** Parses a Word file into questions without saving them; the client previews, then calls bulk. */
+  @HttpCode(200)
+  @Post('import-docx')
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024, files: 1 } }),
+  )
+  importDocx(
+    @Param('id', ParseObjectIdPipe) id: string,
+    @UploadedFile() file: { buffer: Buffer } | undefined,
+    @CurrentUser() u: JwtUser,
+  ) {
+    if (!file) throw new BadRequestException('Choose a .docx file to upload');
+    return this.service.importDocx(id, file.buffer, u);
   }
 
   @Put('reorder')

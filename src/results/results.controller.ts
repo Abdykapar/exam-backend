@@ -1,8 +1,20 @@
 import { Controller, Get, Param, Query, StreamableFile } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsInt, IsOptional, Max, Min } from 'class-validator';
-import { ResultsService } from './results.service.js';
+import {
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
+import {
+  RESULT_SORTS,
+  ResultsService,
+  type ResultSort,
+} from './results.service.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { ParseObjectIdPipe } from '../common/pipes/parse-object-id.pipe.js';
@@ -14,6 +26,13 @@ export class XlsxQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(-840) @Max(840) tz?: number;
 }
 
+export class ResultsQueryDto {
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200) limit?: number;
+  @IsOptional() @IsString() @MaxLength(100) search?: string;
+  @IsOptional() @IsIn(RESULT_SORTS) sort?: ResultSort;
+}
+
 @ApiTags('results')
 @ApiBearerAuth()
 @Roles(Role.Instructor, Role.Admin)
@@ -21,9 +40,23 @@ export class XlsxQueryDto {
 export class ResultsController {
   constructor(private service: ResultsService) {}
 
+  /** One page of attempts. */
   @Get('results')
-  async results(@Param('id', ParseObjectIdPipe) id: string, @CurrentUser() u: JwtUser) {
-    return { data: await this.service.results(id, u) };
+  async results(
+    @Param('id', ParseObjectIdPipe) id: string,
+    @Query() q: ResultsQueryDto,
+    @CurrentUser() u: JwtUser,
+  ) {
+    return { data: await this.service.page(id, u, q) };
+  }
+
+  /** Questions and exam-wide stats: load once, then page through the rows. */
+  @Get('results/summary')
+  async summary(
+    @Param('id', ParseObjectIdPipe) id: string,
+    @CurrentUser() u: JwtUser,
+  ) {
+    return { data: await this.service.summary(id, u) };
   }
 
   @Get('results.xlsx')

@@ -10,15 +10,27 @@ const STATUS_LABELS: Record<string, string> = {
   auto_submitted: 'Auto-submitted',
 };
 
-const fill = (argb: string): Fill => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
+const fill = (argb: string): Fill => ({
+  type: 'pattern',
+  pattern: 'solid',
+  fgColor: { argb },
+});
 const GREEN = fill('FFD1FAE5');
 const RED = fill('FFFEE2E2');
 const GREY = fill('FFF1F5F9');
 const HEADER = fill('FFE0E7FF');
 
 /** 1 = correct, 0 = wrong or blank (so rows and columns can be summed), empty = not in that attempt. */
-const MARK_VALUE: Record<Exclude<Mark, null>, number> = { correct: 1, wrong: 0, blank: 0 };
-const MARK_FILL: Record<Exclude<Mark, null>, Fill> = { correct: GREEN, wrong: RED, blank: GREY };
+const MARK_VALUE: Record<Exclude<Mark, null>, number> = {
+  correct: 1,
+  wrong: 0,
+  blank: 0,
+};
+const MARK_FILL: Record<Exclude<Mark, null>, Fill> = {
+  correct: GREEN,
+  wrong: RED,
+  blank: GREY,
+};
 
 function styleHeader(sheet: Worksheet) {
   const row = sheet.getRow(1);
@@ -59,15 +71,29 @@ export async function buildResultsXlsx(
     { header: 'Email', key: 'email', width: 26 },
     { header: 'Attempt', key: 'attempt', width: 8 },
     { header: 'Status', key: 'status', width: 14 },
-    { header: 'Started', key: 'started', width: 17, style: { numFmt: 'yyyy-mm-dd hh:mm' } },
-    { header: 'Submitted', key: 'submitted', width: 17, style: { numFmt: 'yyyy-mm-dd hh:mm' } },
+    {
+      header: 'Started',
+      key: 'started',
+      width: 17,
+      style: { numFmt: 'yyyy-mm-dd hh:mm' },
+    },
+    {
+      header: 'Submitted',
+      key: 'submitted',
+      width: 17,
+      style: { numFmt: 'yyyy-mm-dd hh:mm' },
+    },
     { header: 'Time (min)', key: 'time', width: 10, style: { numFmt: '0.0' } },
     { header: 'Score %', key: 'score', width: 9 },
     { header: 'Correct', key: 'correct', width: 8 },
     { header: 'Total', key: 'total', width: 7 },
     { header: 'Passed', key: 'passed', width: 8 },
     { header: 'Violations', key: 'violations', width: 10 },
-    ...questions.map((_, i) => ({ header: `Q${i + 1}`, key: `q${i}`, width: 5 })),
+    ...questions.map((_, i) => ({
+      header: `Q${i + 1}`,
+      key: `q${i}`,
+      width: 5,
+    })),
   ];
 
   rows.forEach((r, i) => {
@@ -97,7 +123,10 @@ export async function buildResultsXlsx(
       cell.alignment = { horizontal: 'center' };
     });
     if (done) {
-      row.getCell('passed').font = { color: { argb: r.passed ? 'FF047857' : 'FFB91C1C' }, bold: true };
+      row.getCell('passed').font = {
+        color: { argb: r.passed ? 'FF047857' : 'FFB91C1C' },
+        bold: true,
+      };
     }
   });
 
@@ -109,7 +138,9 @@ export async function buildResultsXlsx(
   };
 
   if (finished.length) {
-    const avg = Math.round(finished.reduce((s, r) => s + r.score, 0) / finished.length);
+    const avg = Math.round(
+      finished.reduce((s, r) => s + r.score, 0) / finished.length,
+    );
     const summary = sheet.addRow({
       name: '% correct / average',
       score: avg,
@@ -120,7 +151,10 @@ export async function buildResultsXlsx(
   }
 
   styleHeader(sheet);
-  sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: sheet.columnCount } };
+  sheet.autoFilter = {
+    from: { row: 1, column: 1 },
+    to: { row: 1, column: sheet.columnCount },
+  };
 
   // ----- Questions -----
   const qs = wb.addWorksheet('Questions');
@@ -133,7 +167,12 @@ export async function buildResultsXlsx(
     { header: '% correct', key: 'pct', width: 10 },
   ];
   questions.forEach((q, i) => {
-    const idx = q.type === 'multiple' ? (q.correctIndexes ?? []) : q.correctIndex != null ? [q.correctIndex] : [];
+    const idx =
+      q.type === 'multiple'
+        ? (q.correctIndexes ?? [])
+        : q.correctIndex != null
+          ? [q.correctIndex]
+          : [];
     const row = qs.addRow({
       n: i + 1,
       text: q.text,

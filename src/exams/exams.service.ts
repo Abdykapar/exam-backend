@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import { Exam, ExamDocument } from './schemas/exam.schema.js';
+import { CATALOG_FILTER, Exam, ExamDocument } from './schemas/exam.schema.js';
 import { questionError } from './schemas/question.schema.js';
 import { Category } from '../categories/schemas/category.schema.js';
 import { Attempt } from '../attempts/schemas/attempt.schema.js';
@@ -31,11 +31,7 @@ export class ExamsService {
 
   async listPublished(q: ListExamsQueryDto) {
     const page = q.page ?? 1;
-    // Password-protected exams are link-only
-    const filter: Record<string, unknown> = {
-      isPublished: true,
-      accessPassword: { $in: ['', null] },
-    };
+    const filter: Record<string, unknown> = { ...CATALOG_FILTER };
     if (q.category) {
       const cat = await this.categories.findOne({ slug: q.category }).select('_id');
       if (!cat) return { data: { exams: [], total: 0, pages: 1, page } };
@@ -135,6 +131,11 @@ export class ExamsService {
         const err = questionError(q);
         if (err) throw new BadRequestException(`Question ${i + 1}: ${err}`);
       });
+      if (exam.questionsPerAttempt > exam.questions.length) {
+        throw new BadRequestException(
+          `Each student should get ${exam.questionsPerAttempt} questions, but the exam only has ${exam.questions.length}`,
+        );
+      }
     }
     exam.isPublished = publish;
     await exam.save();

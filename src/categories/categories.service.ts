@@ -6,7 +6,7 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { Category } from './schemas/category.schema.js';
-import { Exam } from '../exams/schemas/exam.schema.js';
+import { CATALOG_FILTER, Exam } from '../exams/schemas/exam.schema.js';
 import { CreateCategoryDto, UpdateCategoryDto } from './dto/category.dto.js';
 import { slugify } from '../common/utils.js';
 
@@ -25,7 +25,11 @@ export class CategoriesService {
           let: { id: '$_id' },
           pipeline: [
             {
-              $match: { $expr: { $eq: ['$category', '$$id'] }, isPublished: true },
+              // Same filter as the catalog, so the count matches what the list shows
+              $match: {
+                $expr: { $eq: ['$category', '$$id'] },
+                ...CATALOG_FILTER,
+              },
             },
             { $count: 'n' },
           ],

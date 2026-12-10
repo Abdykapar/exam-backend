@@ -5,12 +5,29 @@ import { shuffle } from '../common/utils.js';
 
 export const GRACE_MS = 30_000;
 
-/** Copy the exam's questions for one attempt, shuffling and remapping correct answers if enabled. */
+/** `count` questions picked at random, kept in their original order. */
+export function pickQuestions<T>(questions: T[], count?: number): T[] {
+  if (!count || count >= questions.length) return questions;
+  return shuffle(questions.map((_, i) => i))
+    .slice(0, count)
+    .sort((a, b) => a - b)
+    .map((i) => questions[i]);
+}
+
+/**
+ * Copy the exam's questions for one attempt: a random subset when
+ * questionsPerAttempt is set, then shuffling and remapping correct answers if enabled.
+ */
 export function buildSnapshot(
   questions: Question[],
-  opts: { shuffleQuestions: boolean; shuffleOptions: boolean },
+  opts: {
+    shuffleQuestions: boolean;
+    shuffleOptions: boolean;
+    questionsPerAttempt?: number;
+  },
 ): Question[] {
-  const ordered = opts.shuffleQuestions ? shuffle(questions) : questions;
+  const picked = pickQuestions(questions, opts.questionsPerAttempt);
+  const ordered = opts.shuffleQuestions ? shuffle(picked) : picked;
   if (!opts.shuffleOptions) return ordered;
   return ordered.map((q) => {
     const perm = shuffle(q.options.map((_, i) => i)); // perm[newPos] = oldPos

@@ -39,6 +39,8 @@ export class CreateExamDto {
   tags?: string[];
   @IsOptional() @IsBoolean() shuffleQuestions?: boolean;
   @IsOptional() @IsBoolean() shuffleOptions?: boolean;
+  /** 0 = every student gets all questions. */
+  @IsOptional() @IsInt() @Min(0) @Max(1000) questionsPerAttempt?: number;
   @IsOptional() @IsInt() @Min(0) @Max(100) maxAttempts?: number;
   @IsOptional() @IsBoolean() perQuestionTiming?: boolean;
   /** Empty string removes the password. */

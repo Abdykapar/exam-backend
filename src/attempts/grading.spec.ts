@@ -4,6 +4,7 @@ import {
   buildSnapshot,
   grade,
   isAnswerCorrect,
+  pickQuestions,
   sanitizeAnswers,
 } from './grading.js';
 
@@ -94,5 +95,41 @@ describe('sanitizeAnswers', () => {
     expect(result).toEqual([
       { questionIndex: 0, selectedIndex: 1, selectedIndexes: [0], isFlagged: false },
     ]);
+  });
+});
+
+describe('question bank', () => {
+  const pool = Array.from({ length: 50 }, (_, i) => q({ text: `Q${i}`, correctIndex: 0 }));
+
+  it('picks the requested number of distinct questions, in exam order', () => {
+    const picked = pickQuestions(pool, 20);
+    expect(picked).toHaveLength(20);
+    expect(new Set(picked.map((x) => x.text)).size).toBe(20);
+    const idx = picked.map((x) => pool.indexOf(x));
+    expect(idx).toEqual([...idx].sort((a, b) => a - b));
+  });
+
+  it('gives different students different questions', () => {
+    const sets = new Set(
+      Array.from({ length: 10 }, () =>
+        pickQuestions(pool, 20).map((x) => x.text).join(','),
+      ),
+    );
+    expect(sets.size).toBeGreaterThan(1);
+  });
+
+  it('uses every question when the limit is 0 or at least the pool size', () => {
+    expect(pickQuestions(pool, 0)).toBe(pool);
+    expect(pickQuestions(pool, 80)).toBe(pool);
+  });
+
+  it('buildSnapshot applies the limit before shuffling', () => {
+    const snap = buildSnapshot(pool, {
+      shuffleQuestions: true,
+      shuffleOptions: true,
+      questionsPerAttempt: 5,
+    });
+    expect(snap).toHaveLength(5);
+    snap.forEach((s) => expect(s.options[s.correctIndex!]).toBe('a'));
   });
 });

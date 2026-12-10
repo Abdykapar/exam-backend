@@ -17,6 +17,7 @@ import {
 import {
   Exam,
   ExamDocument,
+  perQuestionDuration,
   resultVisibility,
   windowError,
 } from '../exams/schemas/exam.schema.js';
@@ -166,6 +167,10 @@ export class AttemptsService {
         exam.questions.map((q) => q.toObject<Question>()),
         exam,
       );
+      // With a question bank, per-question time depends on which questions were picked
+      const duration = exam.perQuestionTiming
+        ? perQuestionDuration(questions)
+        : exam.duration;
       const now = new Date();
       attempt = new this.attempts({
         user: userId,
@@ -173,12 +178,12 @@ export class AttemptsService {
         examTitle: exam.title,
         examEmoji: exam.emoji,
         passingScore: exam.passingScore,
-        duration: exam.duration,
+        duration,
         questions,
         totalQuestions: questions.length,
         startedAt: now,
         expiresAt: capAtClose(
-          now.getTime() + exam.duration * 60_000,
+          now.getTime() + duration * 60_000,
           exam.endsAt,
         ),
         closesAt: exam.endsAt,

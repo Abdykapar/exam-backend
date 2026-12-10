@@ -49,6 +49,8 @@ export class Exam {
   @Prop({ type: [String], default: [] }) tags: string[];
   @Prop({ default: false }) shuffleQuestions: boolean;
   @Prop({ default: false }) shuffleOptions: boolean;
+  /** Question bank: each attempt gets this many questions picked at random. 0 = all. */
+  @Prop({ default: 0, min: 0 }) questionsPerAttempt: number;
   @Prop({ default: 0 }) maxAttempts: number; // 0 = unlimited
   /** Optional availability window. Attempts can't start outside it and are cut off at endsAt. */
   @Prop({ type: Date, default: null }) startsAt: Date | null;
@@ -62,6 +64,21 @@ export class Exam {
   @Prop({ default: false, index: true }) isPublished: boolean;
   @Prop({ default: 0 }) enrolledCount: number;
   @Prop({ default: 0 }) rating: number;
+}
+
+/** Exams listed in the public catalog. Password-protected exams are link-only. */
+export const CATALOG_FILTER = {
+  isPublished: true,
+  accessPassword: { $in: ['', null] },
+};
+
+/** How many questions one attempt gets: the per-attempt limit, capped at the pool size. */
+export function attemptQuestionCount(
+  exam: { questionsPerAttempt?: number },
+  poolSize: number,
+) {
+  const n = exam.questionsPerAttempt ?? 0;
+  return n > 0 ? Math.min(n, poolSize) : poolSize;
 }
 
 /** Total of the question times, rounded up to whole minutes (at least 1). */
@@ -110,7 +127,12 @@ export const ExamSchema = SchemaFactory.createForClass(Exam);
 // Keep the stored duration (shown on the exam page) equal to the sum of question times
 ExamSchema.pre('validate', function () {
   if (this.perQuestionTiming) {
-    this.duration = perQuestionDuration(this.questions);
+    // With a question bank, show the longest an attempt can take: its N slowest questions
+    const count = attemptQuestionCount(this, this.questions.length);
+    const slowest = [...this.questions]
+      .sort((a, b) => (b.timeLimit ?? 60) - (a.timeLimit ?? 60))
+      .slice(0, count);
+    this.duration = perQuestionDuration(slowest);
   }
   this.accessPassword = (this.accessPassword ?? '').trim();
 });

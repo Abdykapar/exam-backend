@@ -8,8 +8,10 @@ import { InjectModel } from '@nestjs/mongoose';
 import { JwtService } from '@nestjs/jwt';
 import { Model } from 'mongoose';
 import bcrypt from 'bcryptjs';
-import { User, UserDocument } from '../users/schemas/user.schema.js';
+import { Role, User, UserDocument } from '../users/schemas/user.schema.js';
 import { RegisterDto } from './dto/register.dto.js';
+import { GoogleLoginDto } from './dto/google-login.dto.js';
+import { GoogleVerifier } from './google-verifier.js';
 import { LoginDto } from './dto/login.dto.js';
 import { UpdateProfileDto } from './dto/update-profile.dto.js';
 
@@ -18,6 +20,7 @@ export class AuthService {
   constructor(
     @InjectModel(User.name) private users: Model<User>,
     private jwt: JwtService,
+    private google: GoogleVerifier,
   ) {}
 
   async register(dto: RegisterDto) {
@@ -44,6 +47,55 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password');
     }
     return this.issueToken(user);
+  }
+
+  googleConfig() {
+    return { data: { clientId: this.google.clientId } };
+  }
+
+  /**
+   * Signs in with a Google ID token. Finds the user by Google id, then by email;
+   * creates one if neither exists. A password account with the same email is linked,
+   * but only when Google says the email is verified, so no one can claim it.
+   */
+  async googleLogin(dto: GoogleLoginDto) {
+    const g = await this.google.verify(dto.credential);
+    if (!g.email || !g.emailVerified) {
+      throw new UnauthorizedException('Your Google account email is not verified');
+    }
+    const email = g.email.toLowerCase();
+
+    const user =
+      (await this.users.findOne({ googleId: g.sub }).select('+googleId')) ??
+      (await this.users.findOne({ email }).select('+googleId'));
+
+    if (user) {
+      if (user.isGuest) throw new UnauthorizedException('This account cannot sign in');
+      // Already linked to another Google account: don't silently switch it
+      if (user.googleId && user.googleId !== g.sub) {
+        throw new ConflictException('This email is linked to a different Google account');
+      }
+      const update: Partial<User> = {};
+      if (!user.googleId) update.googleId = g.sub;
+      if (!user.avatar && g.picture) update.avatar = g.picture;
+      if (Object.keys(update).length) {
+        user.set(update);
+        await user.save();
+      }
+      return this.issueToken(user);
+    }
+
+    const firstName = (g.givenName || g.name || email.split('@')[0]).slice(0, 50);
+    const created = await this.users.create({
+      firstName,
+      // lastName is required; some Google accounts have only one name
+      lastName: (g.familyName || '-').slice(0, 50),
+      email,
+      googleId: g.sub,
+      avatar: g.picture,
+      role: dto.role ?? Role.Student,
+    });
+    return this.issueToken(created);
   }
 
   async me(userId: string) {

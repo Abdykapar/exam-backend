@@ -19,6 +19,8 @@ export class User {
   @Prop() bio?: string;
   @Prop() avatar?: string;
   @Prop({ default: false }) isGuest: boolean;
+  /** Google account id ("sub"), set once the user signs in with Google. */
+  @Prop({ unique: true, sparse: true, select: false }) googleId?: string;
   /**
    * Guests only: exam id + normalised name. Rejoining with the same name reuses
    * the guest, so attempt limits apply across joins.
@@ -32,7 +34,7 @@ export const UserSchema = SchemaFactory.createForClass(User);
 // Never leak password hashes, even if a query selects them
 UserSchema.set('toJSON', {
   transform: (_doc, ret) => {
-    const { password: _password, __v: _v, ...safe } = ret;
+    const { password: _password, googleId: _googleId, __v: _v, ...safe } = ret;
     return safe;
   },
 });

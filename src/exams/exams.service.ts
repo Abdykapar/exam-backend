@@ -38,7 +38,12 @@ export class ExamsService {
       filter.category = cat._id;
     }
     if (q.difficulty) filter.difficulty = q.difficulty;
-    if (q.search) filter.title = { $regex: escapeRegex(q.search), $options: 'i' };
+    if (q.search) {
+      // Match the title, a tag, or the category's name, so "IT" finds exams in the IT category.
+      const term = { $regex: escapeRegex(q.search.trim()), $options: 'i' };
+      const cats = await this.categories.find({ name: term }).select('_id').lean();
+      filter.$or = [{ title: term }, { tags: term }, { category: { $in: cats.map(c => c._id) } }];
+    }
 
     const [docs, total] = await Promise.all([
       this.exams

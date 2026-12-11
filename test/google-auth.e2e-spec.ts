@@ -1,6 +1,7 @@
 import { Test } from '@nestjs/testing';
 import { INestApplication, UnauthorizedException } from '@nestjs/common';
 import { getModelToken } from '@nestjs/mongoose';
+import { ThrottlerStorage } from '@nestjs/throttler';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { Model } from 'mongoose';
 import request from 'supertest';
@@ -39,6 +40,9 @@ describe('Google sign-in (e2e)', () => {
           return p;
         },
       })
+      // These tests sign in more often than the 10/min limit allows
+      .overrideProvider(ThrottlerStorage)
+      .useValue({ increment: async () => ({ totalHits: 1, timeToExpire: 0, isBlocked: false, timeToBlockExpire: 0 }) })
       .compile();
     app = mod.createNestApplication();
     app.setGlobalPrefix('api');
@@ -77,14 +81,31 @@ describe('Google sign-in (e2e)', () => {
     expect(me.body.data.user.email).toBe('new.person@gmail.com');
   });
 
-  it('links an existing password account with the same verified email', async () => {
+  it('marks Google-created accounts as verified', async () => {
+    const stored = await users.findOne({ email: 'new.person@gmail.com' });
+    expect(stored?.emailVerified).toBe(true);
+  });
+
+  it('links an unverified password account and removes its password', async () => {
     const res = await google('existing').expect(200);
-    expect(res.body.data.user.email).toBe('pw@test.com');
+    expect(res.body.data.user).toMatchObject({ email: 'pw@test.com', emailVerified: true });
+    expect(res.body.data.user.password).toBeUndefined();
     expect(await users.countDocuments({ email: 'pw@test.com' })).toBe(1);
     const stored = await users.findOne({ email: 'pw@test.com' }).select('+googleId +password');
     expect(stored?.googleId).toBe('g-2');
-    expect(stored?.password).toBeTruthy(); // password login keeps working
-    await http().post('/api/auth/login').send({ email: 'pw@test.com', password: 'password123' }).expect(200);
+    expect(stored?.password).toBeUndefined();
+    // Whoever set the old password can't use it any more, and is told to use Google
+    const login = await http().post('/api/auth/login').send({ email: 'pw@test.com', password: 'password123' }).expect(401);
+    expect(login.body.message).toMatch(/Google/);
+    // Signing in with Google again still works
+    await google('existing').expect(200);
+  });
+
+  it('does not let sign-up claim a verified email', async () => {
+    await http()
+      .post('/api/auth/register')
+      .send({ firstName: 'A', lastName: 'B', email: 'sneaky@test.com', password: 'password123', role: 'student', emailVerified: true })
+      .expect(400);
   });
 
   it('refuses a different Google account for an already linked email', async () => {

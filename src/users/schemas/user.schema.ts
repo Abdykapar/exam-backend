@@ -19,6 +19,11 @@ export class User {
   @Prop() bio?: string;
   @Prop() avatar?: string;
   @Prop({ default: false }) isGuest: boolean;
+  /**
+   * True once the user proved they own the email (for now: by signing in with Google).
+   * Password sign-ups start unverified.
+   */
+  @Prop({ default: false }) emailVerified: boolean;
   /** Google account id ("sub"), set once the user signs in with Google. */
   @Prop({ unique: true, sparse: true, select: false }) googleId?: string;
   /**

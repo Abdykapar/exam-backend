@@ -39,7 +39,10 @@ export class AuthService {
   async login(dto: LoginDto) {
     const user = await this.users
       .findOne({ email: dto.email.toLowerCase() })
-      .select('+password');
+      .select('+password +googleId');
+    if (user && !user.password && user.googleId) {
+      throw new UnauthorizedException('This account signs in with Google. Use "Continue with Google".');
+    }
     if (
       !user?.password ||
       !(await bcrypt.compare(dto.password, user.password))
@@ -57,6 +60,10 @@ export class AuthService {
    * Signs in with a Google ID token. Finds the user by Google id, then by email;
    * creates one if neither exists. A password account with the same email is linked,
    * but only when Google says the email is verified, so no one can claim it.
+   *
+   * If that account's email was never verified, its password is removed: whoever set it
+   * never proved they own the address, and Google just proved who does. Otherwise someone
+   * could register with another person's email first and keep a way into their account.
    */
   async googleLogin(dto: GoogleLoginDto) {
     const g = await this.google.verify(dto.credential);
@@ -66,8 +73,8 @@ export class AuthService {
     const email = g.email.toLowerCase();
 
     const user =
-      (await this.users.findOne({ googleId: g.sub }).select('+googleId')) ??
-      (await this.users.findOne({ email }).select('+googleId'));
+      (await this.users.findOne({ googleId: g.sub }).select('+googleId +password')) ??
+      (await this.users.findOne({ email }).select('+googleId +password'));
 
     if (user) {
       if (user.isGuest) throw new UnauthorizedException('This account cannot sign in');
@@ -75,13 +82,13 @@ export class AuthService {
       if (user.googleId && user.googleId !== g.sub) {
         throw new ConflictException('This email is linked to a different Google account');
       }
-      const update: Partial<User> = {};
-      if (!user.googleId) update.googleId = g.sub;
-      if (!user.avatar && g.picture) update.avatar = g.picture;
-      if (Object.keys(update).length) {
-        user.set(update);
-        await user.save();
+      if (!user.googleId) user.googleId = g.sub;
+      if (!user.avatar && g.picture) user.avatar = g.picture;
+      if (!user.emailVerified && user.email === email) {
+        user.emailVerified = true;
+        user.password = undefined;
       }
+      if (user.isModified()) await user.save();
       return this.issueToken(user);
     }
 
@@ -92,6 +99,7 @@ export class AuthService {
       lastName: (g.familyName || '-').slice(0, 50),
       email,
       googleId: g.sub,
+      emailVerified: true,
       avatar: g.picture,
       role: dto.role ?? Role.Student,
     });

@@ -1,6 +1,9 @@
 import {
+  BadRequestException,
   ConflictException,
+  HttpException,
   Injectable,
+  Logger,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -14,16 +17,26 @@ import { GoogleLoginDto } from './dto/google-login.dto.js';
 import { GoogleVerifier } from './google-verifier.js';
 import { LoginDto } from './dto/login.dto.js';
 import { UpdateProfileDto } from './dto/update-profile.dto.js';
+import { ResetPasswordDto } from './dto/email-code.dto.js';
+import { CODE_TTL_MINUTES, CodePurpose, EmailCodesService } from './email-codes.service.js';
+import { MailService } from '../mail/mail.service.js';
+import { codeEmail, Locale } from '../mail/templates.js';
+
+const WRONG_CODE = 'That code is wrong or has expired. Check the email or ask for a new code.';
 
 @Injectable()
 export class AuthService {
+  private readonly log = new Logger(AuthService.name);
+
   constructor(
     @InjectModel(User.name) private users: Model<User>,
     private jwt: JwtService,
     private google: GoogleVerifier,
+    private codes: EmailCodesService,
+    private mail: MailService,
   ) {}
 
-  async register(dto: RegisterDto) {
+  async register(dto: RegisterDto, locale: Locale = 'en') {
     const email = dto.email.toLowerCase();
     if (await this.users.exists({ email })) {
       throw new ConflictException('Email is already registered');
@@ -33,6 +46,72 @@ export class AuthService {
       email,
       password: await bcrypt.hash(dto.password, 10),
     });
+    // The account works right away; a failed email only means the user asks for a new code
+    await this.sendCode(user, 'verify', locale).catch((err: Error) =>
+      this.log.warn(`Confirmation email to new user ${user.id} failed: ${err.message}`),
+    );
+    return this.issueToken(user);
+  }
+
+  // ---------- email confirmation & password reset ----------
+
+  /** Creates a code and emails it. If sending fails the code is dropped, so a retry isn't blocked. */
+  private async sendCode(user: UserDocument, purpose: CodePurpose, locale: Locale) {
+    const code = await this.codes.issue(user.id, purpose);
+    try {
+      await this.mail.send(
+        codeEmail({ to: user.email, name: user.firstName, code, purpose, locale, minutes: CODE_TTL_MINUTES }),
+      );
+    } catch (err) {
+      await this.codes.discard(user.id, purpose);
+      throw err;
+    }
+  }
+
+  async sendVerification(userId: string, locale: Locale) {
+    const user = await this.users.findById(userId);
+    if (!user) throw new NotFoundException('User not found');
+    if (user.isGuest) throw new BadRequestException('Guest accounts have no email to confirm');
+    if (!user.emailVerified) await this.sendCode(user, 'verify', locale);
+    return { data: { email: user.email, emailVerified: user.emailVerified } };
+  }
+
+  async confirmEmail(userId: string, code: string) {
+    const user = await this.users.findById(userId);
+    if (!user) throw new NotFoundException('User not found');
+    if (!user.emailVerified) {
+      if (!(await this.codes.consume(user.id, 'verify', code))) throw new BadRequestException(WRONG_CODE);
+      user.emailVerified = true;
+      await user.save();
+    }
+    return { data: { user } };
+  }
+
+  /**
+   * Emails a reset code if the account exists. Always answers the same way, and swallows
+   * cooldown and sending errors, so the response never tells whether an email is registered.
+   */
+  async forgotPassword(email: string, locale: Locale) {
+    const user = await this.users.findOne({ email: email.toLowerCase() });
+    if (user && !user.isGuest) {
+      await this.sendCode(user, 'reset', locale).catch((err: Error) => {
+        if (!(err instanceof HttpException && err.getStatus() === 429)) {
+          this.log.warn(`Reset email for user ${user.id} failed: ${err.message}`);
+        }
+      });
+    }
+    return { data: { sent: true } };
+  }
+
+  /** Sets a new password with an emailed code. Proves the email, and signs the user in. */
+  async resetPassword(dto: ResetPasswordDto) {
+    const user = await this.users.findOne({ email: dto.email.toLowerCase() });
+    if (!user || user.isGuest || !(await this.codes.consume(user.id, 'reset', dto.code))) {
+      throw new BadRequestException(WRONG_CODE);
+    }
+    user.password = await bcrypt.hash(dto.password, 10);
+    user.emailVerified = true;
+    await user.save();
     return this.issueToken(user);
   }
 

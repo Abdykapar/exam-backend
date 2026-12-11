@@ -11,7 +11,12 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { ExamsService } from './exams.service.js';
-import { CreateExamDto, ListExamsQueryDto, UpdateExamDto } from './dto/exam.dto.js';
+import {
+  CreateExamDto,
+  DuplicateExamDto,
+  ListExamsQueryDto,
+  UpdateExamDto,
+} from './dto/exam.dto.js';
 import { Public } from '../common/decorators/public.decorator.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
@@ -41,6 +46,32 @@ export class ExamsController {
   @Get('instructor/exams')
   mine(@CurrentUser() u: JwtUser) {
     return this.service.listMine(u);
+  }
+
+  /** All exams of the caller's school; colleagues' exams are read-only. */
+  @Roles(Role.Instructor, Role.Admin)
+  @Get('instructor/school-exams')
+  school(@CurrentUser() u: JwtUser) {
+    return this.service.listSchool(u);
+  }
+
+  @Roles(Role.Instructor, Role.Admin)
+  @Get('instructor/school-exams/:id')
+  viewSchoolExam(
+    @Param('id', ParseObjectIdPipe) id: string,
+    @CurrentUser() u: JwtUser,
+  ) {
+    return this.service.getForView(id, u);
+  }
+
+  @Roles(Role.Instructor, Role.Admin)
+  @Post('exams/:id/duplicate')
+  duplicate(
+    @Param('id', ParseObjectIdPipe) id: string,
+    @Body() dto: DuplicateExamDto,
+    @CurrentUser() u: JwtUser,
+  ) {
+    return this.service.duplicate(id, u, dto.owner);
   }
 
   @Roles(Role.Instructor, Role.Admin)

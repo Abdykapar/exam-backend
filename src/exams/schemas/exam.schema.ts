@@ -45,6 +45,14 @@ export class Exam {
     index: true,
   })
   instructor: Types.ObjectId;
+  /**
+   * Set when the exam belongs to a school rather than to the instructor personally.
+   * The exam stays with the school if the instructor leaves.
+   */
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'School', default: null, index: true })
+  school: Types.ObjectId | null;
+  /** List it on the school's public page (only when published and the school is active). */
+  @Prop({ default: false }) showOnProfile: boolean;
   @Prop({ default: '📝' }) emoji: string;
   @Prop({ type: [String], default: [] }) tags: string[];
   @Prop({ default: false }) shuffleQuestions: boolean;

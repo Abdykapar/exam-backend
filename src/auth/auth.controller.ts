@@ -79,6 +79,14 @@ export class AuthController {
     return this.auth.googleLogin(dto);
   }
 
+  /** Reissues the token from the stored user, so a changed role takes effect. */
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post('refresh')
+  refresh(@CurrentUser() user: JwtUser) {
+    return this.auth.refresh(user.sub);
+  }
+
   @Get('me')
   me(@CurrentUser() user: JwtUser) {
     return this.auth.me(user.sub);

@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument } from 'mongoose';
+import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 
 export enum Role {
   Student = 'student',
@@ -31,6 +31,9 @@ export class User {
    * the guest, so attempt limits apply across joins.
    */
   @Prop({ unique: true, sparse: true }) guestKey?: string;
+  /** The school this user is an active member of (owner or teacher). Mirrors SchoolMember. */
+  @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'School', default: null, index: true })
+  school: Types.ObjectId | null;
 }
 
 export type UserDocument = HydratedDocument<User>;

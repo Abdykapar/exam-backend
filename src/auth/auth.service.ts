@@ -21,6 +21,8 @@ import { ResetPasswordDto } from './dto/email-code.dto.js';
 import { CODE_TTL_MINUTES, CodePurpose, EmailCodesService } from './email-codes.service.js';
 import { MailService } from '../mail/mail.service.js';
 import { codeEmail, Locale } from '../mail/templates.js';
+import { SchoolsService } from '../schools/schools.service.js';
+import { MembersService } from '../schools/members.service.js';
 
 const WRONG_CODE = 'That code is wrong or has expired. Check the email or ask for a new code.';
 
@@ -34,18 +36,44 @@ export class AuthService {
     private google: GoogleVerifier,
     private codes: EmailCodesService,
     private mail: MailService,
+    private schools: SchoolsService,
+    private members: MembersService,
   ) {}
 
   async register(dto: RegisterDto, locale: Locale = 'en') {
+    const { school, joinCode, ...fields } = dto;
     const email = dto.email.toLowerCase();
+    if (school && joinCode) {
+      throw new BadRequestException('Register a school or join one with a code, not both');
+    }
     if (await this.users.exists({ email })) {
       throw new ConflictException('Email is already registered');
     }
-    const user = await this.users.create({
-      ...dto,
+    // Check before creating the account, so a bad subdomain or code doesn't leave a half sign-up
+    if (school) await this.schools.assertSubdomainFree(school.subdomain);
+    if (joinCode) await this.members.schoolForCode(joinCode);
+
+    let user = await this.users.create({
+      ...fields,
+      // A school owner creates exams
+      role: school ? Role.Instructor : fields.role,
       email,
       password: await bcrypt.hash(dto.password, 10),
     });
+    if (school) {
+      try {
+        user = (await this.schools.createFor(user, school)).user;
+      } catch (err) {
+        await user.deleteOne();
+        throw err;
+      }
+    }
+    if (joinCode) {
+      // Checked above; only a race (code turned off meanwhile) fails here, and the account stays
+      await this.members.requestJoin(user.id, joinCode, locale).catch((err: Error) =>
+        this.log.warn(`Join request for new user ${user.id} failed: ${err.message}`),
+      );
+    }
     // The account works right away; a failed email only means the user asks for a new code
     await this.sendCode(user, 'verify', locale).catch((err: Error) =>
       this.log.warn(`Confirmation email to new user ${user.id} failed: ${err.message}`),
@@ -183,6 +211,13 @@ export class AuthService {
       role: dto.role ?? Role.Student,
     });
     return this.issueToken(created);
+  }
+
+  /** A new token with the current role, e.g. after a school approved the user as a teacher. */
+  async refresh(userId: string) {
+    const user = await this.users.findById(userId);
+    if (!user) throw new UnauthorizedException('Not authenticated');
+    return this.issueToken(user);
   }
 
   async me(userId: string) {

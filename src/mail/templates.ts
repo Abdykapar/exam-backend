@@ -31,7 +31,7 @@ const en: Record<CodePurpose, CodeCopy> = {
 // TODO(i18n): Kyrgyz and Russian copies are English until translated (same as messages/ky.json, ru.json).
 const COPY: Record<Locale, Record<CodePurpose, CodeCopy>> = { en, ky: en, ru: en };
 
-const escape = (s: string) =>
+export const escape = (s: string) =>
   s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 /** A short email that carries a 6-digit code. */

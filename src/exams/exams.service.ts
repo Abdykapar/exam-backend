@@ -6,18 +6,33 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { CATALOG_FILTER, Exam, ExamDocument } from './schemas/exam.schema.js';
 import { questionError } from './schemas/question.schema.js';
 import { Category } from '../categories/schemas/category.schema.js';
 import { Attempt } from '../attempts/schemas/attempt.schema.js';
-import { CreateExamDto, ListExamsQueryDto, UpdateExamDto } from './dto/exam.dto.js';
+import {
+  CreateExamDto,
+  ExamOwner,
+  ListExamsQueryDto,
+  UpdateExamDto,
+} from './dto/exam.dto.js';
 import { toPublicExam } from './exam.mapper.js';
 import { escapeRegex } from '../common/utils.js';
 import { Role } from '../users/schemas/user.schema.js';
 import type { JwtUser } from '../common/types.js';
+import {
+  canEditExam,
+  canViewExam,
+  Membership,
+  SchoolAccessService,
+} from '../schools/school-access.js';
 
 const PAGE_SIZE = 12;
+
+/** The instructor's id, whether or not the field was populated (or the user deleted). */
+const authorId = (v: unknown): Types.ObjectId =>
+  v instanceof Types.ObjectId ? v : ((v as { _id?: Types.ObjectId } | null)?._id ?? new Types.ObjectId());
 
 @Injectable()
 export class ExamsService {
@@ -25,6 +40,7 @@ export class ExamsService {
     @InjectModel(Exam.name) private exams: Model<Exam>,
     @InjectModel(Category.name) private categories: Model<Category>,
     @InjectModel(Attempt.name) private attempts: Model<Attempt>,
+    private access: SchoolAccessService,
   ) {}
 
   // ---------- public ----------
@@ -78,14 +94,83 @@ export class ExamsService {
 
   // ---------- instructor ----------
 
+  /**
+   * Exams the user made that they can still edit: personal ones, and school ones of
+   * their current school. (Exams made for a school they left stay with that school.)
+   */
   async listMine(user: JwtUser) {
-    const filter = user.role === Role.Admin ? {} : { instructor: user.sub };
+    let filter: Record<string, unknown> = {};
+    if (user.role !== Role.Admin) {
+      const m = await this.access.membership(user.sub);
+      filter = { instructor: user.sub, school: { $in: m ? [null, m.school] : [null] } };
+    }
     const docs = await this.exams
       .find(filter)
       .sort({ updatedAt: -1 })
       .populate('category', 'name slug emoji')
       .lean();
     return { data: { exams: docs.map(toPublicExam) } };
+  }
+
+  /** Every exam of the caller's school, marking the ones they may edit. */
+  async listSchool(user: JwtUser) {
+    const m = await this.access.membership(user.sub);
+    if (!m) throw new ForbiddenException('You are not a member of a school');
+    const docs = await this.exams
+      .find({ school: m.school })
+      .sort({ updatedAt: -1 })
+      .populate('category', 'name slug emoji')
+      .populate('instructor', 'firstName lastName')
+      .lean();
+    return {
+      data: {
+        exams: docs.map((e) => ({
+          ...toPublicExam(e),
+          canEdit: canEditExam(user, { instructor: authorId(e.instructor), school: e.school }, m),
+        })),
+      },
+    };
+  }
+
+  /** Read-only, answers included: for colleagues in the same school. */
+  async getForView(id: string, user: JwtUser) {
+    const { exam, membership } = await this.load(id, user);
+    if (!canViewExam(user, exam, membership)) throw new ForbiddenException('You cannot open this exam');
+    const canEdit = canEditExam(user, exam, membership);
+    await exam.populate([
+      { path: 'category', select: 'name slug emoji' },
+      { path: 'instructor', select: 'firstName lastName' },
+    ]);
+    const { accessPassword: _p, ...rest } = exam.toObject();
+    return { data: { exam: rest, canEdit } };
+  }
+
+  /** A new unpublished copy owned by the caller: theirs to edit. */
+  async duplicate(id: string, user: JwtUser, owner?: ExamOwner) {
+    const { exam, membership } = await this.load(id, user);
+    if (!canViewExam(user, exam, membership)) throw new ForbiddenException('You cannot copy this exam');
+    const {
+      _id: _oldId,
+      createdAt: _c,
+      updatedAt: _u,
+      __v: _v,
+      questions,
+      title,
+      ...fields
+    } = exam.toObject() as Exam & { _id: unknown; createdAt?: Date; updatedAt?: Date; __v?: number };
+    const copy = new this.exams({
+      ...fields,
+      title: `${title} (copy)`.slice(0, 120),
+      questions: questions.map(({ _id: _q, ...q }: { _id?: unknown }) => q),
+      instructor: user.sub,
+      school: this.schoolFor(owner, membership, user),
+      isPublished: false,
+      showOnProfile: false,
+      enrolledCount: 0,
+      rating: 0,
+    });
+    await copy.save();
+    return { data: { exam: copy } };
   }
 
   async getForEdit(id: string, user: JwtUser) {
@@ -96,9 +181,12 @@ export class ExamsService {
 
   async create(dto: CreateExamDto, user: JwtUser) {
     await this.assertCategory(dto.category);
+    const { owner, ...fields } = dto;
+    const membership = await this.access.membership(user.sub);
     const exam = new this.exams({
-      ...dto,
+      ...fields,
       instructor: user.sub,
+      school: this.schoolFor(owner, membership, user),
       isPublished: false,
     });
     this.assertSettings(exam);
@@ -107,9 +195,17 @@ export class ExamsService {
   }
 
   async update(id: string, dto: UpdateExamDto, user: JwtUser) {
-    const exam = await this.getEditable(id, user);
+    const { exam, membership } = await this.loadEditable(id, user);
     if (dto.category) await this.assertCategory(dto.category);
-    exam.set(dto);
+    const { owner, ...fields } = dto;
+    if (owner === 'personal' && exam.school) {
+      throw new BadRequestException('School exams stay with the school');
+    }
+    if (owner === 'school' && !exam.school) {
+      if (!membership) throw new BadRequestException('You are not a member of a school');
+      exam.school = membership.school;
+    }
+    exam.set(fields);
     this.assertSettings(exam);
     await exam.save();
     return { data: { exam } };
@@ -147,18 +243,48 @@ export class ExamsService {
     return { data: { exam } };
   }
 
-  /** Loads an exam the user may edit: its instructor, or any admin. */
+  /**
+   * Loads an exam the user may edit (see canEditExam): its instructor, the owner of
+   * its school, or an admin. Results, proctoring and offline sessions use it too.
+   */
   async getEditable(id: string, user: JwtUser): Promise<ExamDocument> {
-    const exam = await this.exams.findById(id);
-    if (!exam) throw new NotFoundException('Exam not found');
-    if (user.role !== Role.Admin && !exam.instructor.equals(user.sub)) {
+    return (await this.loadEditable(id, user)).exam;
+  }
+
+  private async loadEditable(id: string, user: JwtUser) {
+    const loaded = await this.load(id, user);
+    if (!canEditExam(user, loaded.exam, loaded.membership)) {
       throw new ForbiddenException('You can only edit your own exams');
     }
-    return exam;
+    return loaded;
+  }
+
+  private async load(id: string, user: JwtUser) {
+    const [exam, membership] = await Promise.all([
+      this.exams.findById(id),
+      user.role === Role.Admin ? null : this.access.membership(user.sub),
+    ]);
+    if (!exam) throw new NotFoundException('Exam not found');
+    return { exam, membership };
+  }
+
+  /** The school a new exam belongs to: the member's school unless they chose personal. */
+  private schoolFor(owner: ExamOwner | undefined, m: Membership | null, user: JwtUser) {
+    if (owner === 'personal') return null;
+    if (!m) {
+      if (owner === 'school' && user.role !== Role.Admin) {
+        throw new BadRequestException('You are not a member of a school');
+      }
+      return null;
+    }
+    return m.school;
   }
 
   /** Rules spanning several fields, checked after the update is applied. */
   private assertSettings(exam: ExamDocument) {
+    if (exam.showOnProfile && !exam.school) {
+      throw new BadRequestException('Only school exams can be shown on the school page');
+    }
     if (exam.startsAt && exam.endsAt && exam.endsAt <= exam.startsAt) {
       throw new BadRequestException('The end date must be after the start date');
     }

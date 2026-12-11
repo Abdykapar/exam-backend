@@ -17,6 +17,9 @@ import {
 } from 'class-validator';
 import { DIFFICULTIES, SHOW_ANSWERS } from '../schemas/exam.schema.js';
 
+export const EXAM_OWNERS = ['personal', 'school'] as const;
+export type ExamOwner = (typeof EXAM_OWNERS)[number];
+
 /** All fields are required so a PATCH replaces the whole setting consistently. */
 export class ProctoringDto {
   @IsBoolean() enabled: boolean;
@@ -54,6 +57,17 @@ export class CreateExamDto {
   @IsOptional() @IsDateString() endsAt?: string | null;
   @IsOptional() @IsBoolean() showScore?: boolean;
   @IsOptional() @IsIn(SHOW_ANSWERS) showAnswers?: (typeof SHOW_ANSWERS)[number];
+  /**
+   * Who owns the exam. Defaults to the school for its members. A personal exam can be
+   * moved into the school, but a school exam can't be taken out.
+   */
+  @IsOptional() @IsIn(EXAM_OWNERS) owner?: ExamOwner;
+  /** List it on the school's public page. School exams only. */
+  @IsOptional() @IsBoolean() showOnProfile?: boolean;
+}
+
+export class DuplicateExamDto {
+  @IsOptional() @IsIn(EXAM_OWNERS) owner?: ExamOwner;
 }
 
 export class UpdateExamDto extends PartialType(CreateExamDto) {}

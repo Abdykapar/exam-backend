@@ -1,12 +1,30 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import { SchoolMember } from '../schools/schemas/school-member.schema.js';
+import { SchoolMember, StaffProfile } from '../schools/schemas/school-member.schema.js';
 import { ContentAccess } from './content-access.js';
 import { StaffProfileDto, StaffSettingsDto } from './dto/content.dto.js';
 import { UploadsService } from '../uploads/uploads.service.js';
 
 const USER_FIELDS = 'firstName lastName';
+
+/**
+ * Members who joined before the staff page existed have no profile stored, and lean reads
+ * skip schema defaults: fill in the blanks so clients always get a whole profile.
+ */
+const withProfile = <T extends { profile?: Partial<StaffProfile> | null }>(member: T) => ({
+  ...member,
+  profile: {
+    showOnSite: false,
+    hiddenByOwner: false,
+    position: '',
+    subject: '',
+    bio: '',
+    photo: null,
+    order: 0,
+    ...member.profile,
+  },
+});
 
 /**
  * The staff page. Each member fills in their own profile and chooses to appear;
@@ -54,7 +72,7 @@ export class StaffService {
       .populate('user', USER_FIELDS)
       .sort({ 'profile.order': 1, createdAt: 1 })
       .lean();
-    return { data: { members } };
+    return { data: { members: members.map(withProfile) } };
   }
 
   async updateSettings(userId: string, memberId: string, dto: StaffSettingsDto) {
@@ -68,6 +86,6 @@ export class StaffService {
       .populate('user', USER_FIELDS)
       .lean();
     if (!member) throw new NotFoundException('Teacher not found');
-    return { data: { member } };
+    return { data: { member: withProfile(member) } };
   }
 }

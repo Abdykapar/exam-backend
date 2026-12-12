@@ -364,6 +364,23 @@ describe('School site content (e2e)', () => {
       expect(existsSync(onDisk(old.url))).toBe(false);
       expect(existsSync(onDisk(next.url))).toBe(true);
     });
+
+    it('handles members who joined before profiles existed', async () => {
+      const before = (await http().get('/api/schools/me/staff').set(auth(owner))).body.data.members;
+      const memberId = before.find((x: { user: { firstName: string } }) => x.user.firstName === 'colleague')._id;
+      const unset = () => members.collection.updateOne({ _id: new Types.ObjectId(memberId) }, { $unset: { profile: '' } });
+      await unset();
+
+      const list = (await http().get('/api/schools/me/staff').set(auth(owner)).expect(200)).body.data.members;
+      const legacy = list.find((x: { _id: string }) => x._id === memberId);
+      expect(legacy.profile).toMatchObject({ showOnSite: false, hiddenByOwner: false, photo: null, order: 0 });
+
+      const hidden = (await http().patch(`/api/schools/me/staff/${legacy._id}`).set(auth(owner)).send({ hidden: true }).expect(200)).body.data.member;
+      expect(hidden.profile).toMatchObject({ hiddenByOwner: true, showOnSite: false, photo: null });
+      await unset();
+      expect((await http().get('/api/schools/me/staff-profile').set(auth(colleague)).expect(200)).body.data.profile).toBeNull();
+      await http().patch('/api/schools/me/staff-profile').set(auth(colleague)).send({ position: 'Teacher' }).expect(200);
+    });
   });
 
   describe('image cleanup', () => {

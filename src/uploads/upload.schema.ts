@@ -1,8 +1,12 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 
-/** What an image is for; decides its maximum size. */
-export const UPLOAD_PURPOSES = ['logo', 'cover'] as const;
+/**
+ * What an image is for; decides its maximum size. logo/cover: the school's own;
+ * post: news covers and pictures in posts; event: event covers; gallery: album photos;
+ * staff: teachers' portraits.
+ */
+export const UPLOAD_PURPOSES = ['logo', 'cover', 'post', 'event', 'gallery', 'staff'] as const;
 export type UploadPurpose = (typeof UPLOAD_PURPOSES)[number];
 
 /** An image a school uploaded: two WebP files on storage, counted against the school's quota. */
@@ -29,6 +33,7 @@ export type UploadDocument = HydratedDocument<Upload>;
 export const UploadSchema = SchemaFactory.createForClass(Upload);
 
 UploadSchema.index({ school: 1 });
+UploadSchema.index({ createdAt: 1 });
 
 /** How an image is stored on the document that shows it. */
 @Schema({ _id: false })

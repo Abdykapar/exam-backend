@@ -14,6 +14,7 @@ import { OfflineModule } from './offline/offline.module.js';
 import { ResultsModule } from './results/results.module.js';
 import { SeatingModule } from './seating/seating.module.js';
 import { SchoolsModule } from './schools/schools.module.js';
+import { SchoolContentModule } from './school-content/school-content.module.js';
 import { AuthGuard } from './common/guards/auth.guard.js';
 import { RolesGuard } from './common/guards/roles.guard.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
@@ -47,6 +48,7 @@ import { ResponseInterceptor } from './common/interceptors/response.interceptor.
     ResultsModule,
     SeatingModule,
     SchoolsModule,
+    SchoolContentModule,
   ],
   providers: [
     {

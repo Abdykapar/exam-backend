@@ -1,5 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
+import { ImageRef, ImageRefSchema } from '../../uploads/upload.schema.js';
 
 export const SCHOOL_ROLES = ['owner', 'teacher'] as const;
 export type SchoolRole = (typeof SCHOOL_ROLES)[number];
@@ -10,6 +11,22 @@ export type MemberStatus = (typeof MEMBER_STATUSES)[number];
 
 export const JOINED_VIA = ['owner', 'code', 'invite'] as const;
 export type JoinedVia = (typeof JOINED_VIA)[number];
+
+/** What the school's staff page shows about a member. Each member opts in; the owner can hide anyone. */
+@Schema({ _id: false })
+export class StaffProfile {
+  @Prop({ default: false }) showOnSite: boolean;
+  /** Set by the owner; wins over showOnSite. */
+  @Prop({ default: false }) hiddenByOwner: boolean;
+  /** e.g. "Director", "Teacher". */
+  @Prop({ default: '', trim: true, maxlength: 80 }) position: string;
+  @Prop({ default: '', trim: true, maxlength: 80 }) subject: string;
+  @Prop({ default: '', trim: true, maxlength: 600 }) bio: string;
+  @Prop({ type: ImageRefSchema, default: null }) photo: ImageRef | null;
+  /** Lower comes first; ties are sorted by name. */
+  @Prop({ default: 0 }) order: number;
+}
+const StaffProfileSchema = SchemaFactory.createForClass(StaffProfile);
 
 /**
  * A user's link to a school. One document per school and user: asking again after
@@ -29,6 +46,7 @@ export class SchoolMember {
   @Prop({ type: Date, default: null }) decidedAt: Date | null;
   @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'User', default: null })
   decidedBy: Types.ObjectId | null;
+  @Prop({ type: StaffProfileSchema, default: () => ({}) }) profile: StaffProfile;
   createdAt: Date;
   updatedAt: Date;
 }

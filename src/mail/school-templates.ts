@@ -45,6 +45,21 @@ const en = {
     lines: [`Hi ${name},`, `Your school page was approved and is now public at ${url}.`],
     button: 'Open school page',
   }),
+  postSubmitted: (owner: string, author: string, title: string) => ({
+    subject: `${author} sent a news post for review: ${title}`,
+    lines: [`Hi ${owner},`, `${author} wrote "${title}" for your school's site. It goes online once you publish it.`],
+    button: 'Review post',
+  }),
+  postPublished: (name: string, title: string, school: string) => ({
+    subject: `Your post "${title}" is published`,
+    lines: [`Hi ${name},`, `"${title}" is now on the ${school} site.`],
+    button: 'Open post',
+  }),
+  postRejected: (name: string, title: string, note: string) => ({
+    subject: `Your post "${title}" needs changes`,
+    lines: [`Hi ${name},`, `Your school's owner sent "${title}" back with this note:`, note, 'Edit the post and send it again when it is ready.'],
+    button: 'Edit post',
+  }),
   schoolSuspended: (name: string, school: string) => ({
     subject: `${school} was suspended on Bilim`,
     lines: [
@@ -87,4 +102,19 @@ export function schoolStatusEmail(o: {
   }
   const c = copy.schoolSuspended(o.name, o.school);
   return notice(o.to, c.subject, c.lines);
+}
+
+export function postSubmittedEmail(o: { to: string; owner: string; author: string; title: string; url: string; locale: Locale }) {
+  const c = COPY[o.locale].postSubmitted(o.owner, o.author, o.title);
+  return notice(o.to, c.subject, c.lines, { url: o.url, label: c.button });
+}
+
+export function postPublishedEmail(o: { to: string; name: string; title: string; school: string; url: string; locale: Locale }) {
+  const c = COPY[o.locale].postPublished(o.name, o.title, o.school);
+  return notice(o.to, c.subject, c.lines, { url: o.url, label: c.button });
+}
+
+export function postRejectedEmail(o: { to: string; name: string; title: string; note: string; url: string; locale: Locale }) {
+  const c = COPY[o.locale].postRejected(o.name, o.title, o.note);
+  return notice(o.to, c.subject, c.lines, { url: o.url, label: c.button });
 }

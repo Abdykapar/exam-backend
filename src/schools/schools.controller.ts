@@ -7,10 +7,14 @@ import {
   HttpCode,
   NotFoundException,
   Param,
+  ParseEnumPipe,
   Patch,
   Post,
   Query,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { SchoolsService } from './schools.service.js';
@@ -35,6 +39,12 @@ import { ParseObjectIdPipe } from '../common/pipes/parse-object-id.pipe.js';
 import { Role } from '../users/schemas/user.schema.js';
 import { localeFromCookie } from '../mail/templates.js';
 import type { JwtUser } from '../common/types.js';
+import { MAX_UPLOAD_BYTES } from '../uploads/uploads.service.js';
+
+/** The school images an owner can set. */
+const SCHOOL_IMAGES = { logo: 'logo', cover: 'cover' } as const;
+type SchoolImage = keyof typeof SCHOOL_IMAGES;
+const imageParam = new ParseEnumPipe(SCHOOL_IMAGES);
 
 @ApiTags('schools')
 @ApiBearerAuth()
@@ -69,6 +79,31 @@ export class SchoolsController {
   @Patch('me')
   update(@CurrentUser() u: JwtUser, @Body() dto: UpdateSchoolDto) {
     return this.schools.update(u.sub, dto);
+  }
+
+  // ---------- logo and cover ----------
+
+  /** Multipart upload, field "file". Replaces the current image. */
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post('me/images/:field')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } }))
+  setImage(
+    @CurrentUser() u: JwtUser,
+    @Param('field', imageParam) field: SchoolImage,
+    @UploadedFile() file?: { buffer: Buffer },
+  ) {
+    return this.schools.setImage(u.sub, field, file);
+  }
+
+  @Delete('me/images/:field')
+  removeImage(@CurrentUser() u: JwtUser, @Param('field', imageParam) field: SchoolImage) {
+    return this.schools.removeImage(u.sub, field);
+  }
+
+  @Get('me/storage')
+  storage(@CurrentUser() u: JwtUser) {
+    return this.schools.storageUsage(u.sub);
   }
 
   // ---------- join code ----------

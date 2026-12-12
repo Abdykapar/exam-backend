@@ -1,5 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
+import { ImageRef, ImageRefSchema } from '../../uploads/upload.schema.js';
 
 /** pending: waiting for an admin; only active schools get a public page. */
 export const SCHOOL_STATUSES = ['pending', 'active', 'suspended'] as const;
@@ -43,8 +44,11 @@ export class School {
   @Prop({ default: '', trim: true, maxlength: 40 }) phone: string;
   @Prop({ default: '', lowercase: true, trim: true, maxlength: 120 }) email: string;
   @Prop({ type: SchoolSocialsSchema, default: () => ({}) }) socials: SchoolSocials;
-  /** Stands in for a logo until image uploads exist (phase 2). */
+  /** Shown where there is no logo. */
   @Prop({ default: '🏫' }) emoji: string;
+  @Prop({ type: ImageRefSchema, default: null }) logo: ImageRef | null;
+  /** Wide banner at the top of the school's site. */
+  @Prop({ type: ImageRefSchema, default: null }) cover: ImageRef | null;
   @Prop({ default: '#2563eb', match: /^#[0-9a-fA-F]{6}$/ }) primaryColor: string;
   @Prop({ type: SchoolJoinCodeSchema, default: () => ({}) }) joinCode: SchoolJoinCode;
   createdAt: Date;

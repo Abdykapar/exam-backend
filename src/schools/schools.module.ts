@@ -6,6 +6,7 @@ import { SchoolInvite, SchoolInviteSchema } from './schemas/school-invite.schema
 import { Exam, ExamSchema } from '../exams/schemas/exam.schema.js';
 import { UsersModule } from '../users/users.module.js';
 import { MailModule } from '../mail/mail.module.js';
+import { UploadsModule } from '../uploads/uploads.module.js';
 import { SchoolsService } from './schools.service.js';
 import { MembersService } from './members.service.js';
 import { InvitesService } from './invites.service.js';
@@ -24,6 +25,7 @@ import {
   imports: [
     UsersModule,
     MailModule,
+    UploadsModule,
     MongooseModule.forFeature([
       { name: School.name, schema: SchoolSchema },
       { name: SchoolMember.name, schema: SchoolMemberSchema },

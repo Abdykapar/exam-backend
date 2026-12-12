@@ -30,11 +30,13 @@ import { MailService } from '../mail/mail.service.js';
 import { schoolStatusEmail } from '../mail/school-templates.js';
 import type { Locale } from '../mail/templates.js';
 import { escapeRegex } from '../common/utils.js';
+import { UploadsService } from '../uploads/uploads.service.js';
 
 const ADMIN_PAGE_SIZE = 20;
 
 /** Fields shown on the public page and to members. */
-const PUBLIC_FIELDS = 'name subdomain description city address phone email socials emoji primaryColor createdAt';
+const PUBLIC_FIELDS =
+  'name subdomain description city address phone email socials emoji logo cover primaryColor createdAt';
 
 export const isDuplicateKey = (e: unknown, field?: string) =>
   (e as { code?: number })?.code === 11000 &&
@@ -54,6 +56,7 @@ export class SchoolsService {
     @InjectModel(Exam.name) private exams: Model<Exam>,
     private jwt: JwtService,
     private mail: MailService,
+    private uploads: UploadsService,
     config: ConfigService,
   ) {
     this.clientUrl = new URL(config.get<string>('CLIENT_URL', 'http://localhost:3000'));
@@ -195,7 +198,12 @@ export class SchoolsService {
           ? {
               _id: pending._id,
               requestedAt: pending.requestedAt,
-              school: { name: pending.school.name, subdomain: pending.school.subdomain, emoji: pending.school.emoji },
+              school: {
+                name: pending.school.name,
+                subdomain: pending.school.subdomain,
+                emoji: pending.school.emoji,
+                logo: pending.school.logo,
+              },
             }
           : null,
       },
@@ -220,6 +228,37 @@ export class SchoolsService {
     if (socials) school.set('socials', { ...school.toObject().socials, ...defined(socials) });
     await school.save();
     return { data: { school } };
+  }
+
+  /** Replaces the school's logo or cover with an uploaded image. */
+  async setImage(userId: string, field: 'logo' | 'cover', file: { buffer: Buffer } | undefined) {
+    const school = await this.requireOwned(userId);
+    const image = await this.uploads.saveImage(school._id, userId, field, file);
+    const previous = school[field]?.upload;
+    school.set(field, image);
+    try {
+      await school.save();
+    } catch (e) {
+      await this.uploads.remove(image.upload);
+      throw e;
+    }
+    await this.uploads.remove(previous);
+    return { data: { school } };
+  }
+
+  async removeImage(userId: string, field: 'logo' | 'cover') {
+    const school = await this.requireOwned(userId);
+    const previous = school[field]?.upload;
+    school.set(field, null);
+    await school.save();
+    await this.uploads.remove(previous);
+    return { data: { school } };
+  }
+
+  /** How much of its image storage the owner's school uses. */
+  async storageUsage(userId: string) {
+    const school = await this.requireOwned(userId);
+    return { data: await this.uploads.usage(school._id) };
   }
 
   // ---------- public ----------

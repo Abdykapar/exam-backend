@@ -128,7 +128,7 @@ export class MembersService {
         request: {
           _id: member._id,
           requestedAt: member.requestedAt,
-          school: { name: school.name, subdomain: school.subdomain, emoji: school.emoji },
+          school: { name: school.name, subdomain: school.subdomain, emoji: school.emoji, logo: school.logo },
         },
       },
     };

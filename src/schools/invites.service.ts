@@ -102,7 +102,7 @@ export class InvitesService {
     const { invite, school } = await this.findOpen(token);
     return {
       data: {
-        school: { name: school.name, subdomain: school.subdomain, emoji: school.emoji },
+        school: { name: school.name, subdomain: school.subdomain, emoji: school.emoji, logo: school.logo },
         email: maskEmail(invite.email),
         expiresAt: invite.expiresAt,
       },
@@ -151,7 +151,7 @@ export class InvitesService {
     const updated = await this.schoolsService.attachUser(user._id, school._id);
     return {
       token: await this.schoolsService.token(updated),
-      data: { user: updated, school: { name: school.name, subdomain: school.subdomain, emoji: school.emoji } },
+      data: { user: updated, school: { name: school.name, subdomain: school.subdomain, emoji: school.emoji, logo: school.logo } },
     };
   }
 

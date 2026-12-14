@@ -124,7 +124,6 @@ export function finishedFields(
     score,
     correctCount,
     passed,
-    certificateIssued: passed,
     status,
     submittedAt: new Date(end),
     timeTakenSeconds: Math.max(0, Math.round((end - a.startedAt.getTime()) / 1000)),

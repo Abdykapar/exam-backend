@@ -80,7 +80,6 @@ export class Attempt {
   @Prop({ default: 0 }) totalQuestions: number;
   @Prop({ default: false }) passed: boolean;
   @Prop({ default: 0 }) timeTakenSeconds: number;
-  @Prop({ default: false }) certificateIssued: boolean;
 }
 
 export type AttemptDocument = HydratedDocument<Attempt>;

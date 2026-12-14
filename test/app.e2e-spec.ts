@@ -143,7 +143,7 @@ describe('ExamPro API (e2e)', () => {
     expect(again.body.data.attempt.score).toBe(100);
 
     const dash = await http().get('/api/dashboard').set(auth(student)).expect(200);
-    expect(dash.body.data.stats).toMatchObject({ examsTaken: 1, avgScore: 100, certificates: 1 });
+    expect(dash.body.data.stats).toMatchObject({ examsTaken: 1, avgScore: 100, passed: 1 });
     expect(dash.body.data.recentAttempts[0].category).toBe('Physics');
   });
 

@@ -35,7 +35,7 @@ export class DashboardService {
       avgScore: scores.length
         ? Math.round(scores.reduce((s, x) => s + x, 0) / scores.length)
         : 0,
-      certificates: graded.filter((a) => a.passed).length,
+      passed: graded.filter((a) => a.passed).length,
       studyHours:
         Math.round(
           (done.reduce((s, a) => s + a.timeTakenSeconds, 0) / 3600) * 10,

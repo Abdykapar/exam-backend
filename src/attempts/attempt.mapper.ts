@@ -47,7 +47,11 @@ export function toTakingView(a: AttemptDocument) {
 }
 
 /** Everything visible: for callers that don't apply exam settings. */
-const ALL_VISIBLE: ResultVisibility = { score: true, answers: true, answersFrom: null };
+const ALL_VISIBLE: ResultVisibility = {
+  score: true,
+  answers: true,
+  answersFrom: null,
+};
 
 /**
  * A finished attempt as its student sees it. The exam's settings may hide the
@@ -66,13 +70,10 @@ export function toResultView(
     score,
     correctCount,
     passed,
-    certificateIssued,
     ...rest
   } = a.toObject();
   return {
-    attempt: visibility.score
-      ? { ...rest, score, correctCount, passed, certificateIssued }
-      : rest,
+    attempt: visibility.score ? { ...rest, score, correctCount, passed } : rest,
     exam: {
       _id: a.exam,
       title: a.examTitle,
@@ -101,15 +102,8 @@ export function withoutScore<
     score?: number;
     correctCount?: number;
     passed?: boolean;
-    certificateIssued?: boolean;
   },
 >(a: T) {
-  const {
-    score: _s,
-    correctCount: _c,
-    passed: _p,
-    certificateIssued: _ci,
-    ...rest
-  } = a;
+  const { score: _s, correctCount: _c, passed: _p, ...rest } = a;
   return { ...rest, scoreHidden: true as const };
 }

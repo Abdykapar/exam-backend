@@ -36,7 +36,7 @@ const ADMIN_PAGE_SIZE = 20;
 
 /** Fields shown on the public page and to members. */
 const PUBLIC_FIELDS =
-  'name subdomain description city address phone email socials emoji logo cover primaryColor createdAt';
+  'name subdomain description city address phone email socials emoji logo cover primaryColor template createdAt';
 
 export const isDuplicateKey = (e: unknown, field?: string) =>
   (e as { code?: number })?.code === 11000 &&

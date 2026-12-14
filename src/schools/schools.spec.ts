@@ -1,3 +1,6 @@
+import { plainToInstance } from 'class-transformer';
+import { validateSync } from 'class-validator';
+import { UpdateSchoolDto } from './dto/school.dto.js';
 import { Types } from 'mongoose';
 import { normalizeSubdomain, subdomainOfHost, subdomainProblem } from './subdomain.js';
 import { generateJoinCode, joinCodeProblem, normalizeJoinCode } from './join-code.js';
@@ -93,5 +96,18 @@ describe('exam access', () => {
     expect(canViewExam(teacher, exam, asTeacher)).toBe(true);
     expect(canViewExam(teacher, exam, { school: otherSchool, role: 'teacher' })).toBe(false);
     expect(canViewExam(teacher, exam, null)).toBe(false);
+  });
+});
+
+describe('site template', () => {
+  const check = (body: object) => validateSync(plainToInstance(UpdateSchoolDto, body));
+
+  it.each(['classic', 'smart', 'prestige', 'playful'])('accepts %s', (template) => {
+    expect(check({ template })).toHaveLength(0);
+  });
+
+  it('rejects unknown templates and leaves it optional', () => {
+    expect(check({ template: 'neon' })).toHaveLength(1);
+    expect(check({})).toHaveLength(0);
   });
 });

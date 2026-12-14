@@ -15,7 +15,7 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
-import { SCHOOL_STATUSES, type SchoolStatus } from '../schemas/school.schema.js';
+import { SCHOOL_STATUSES, SCHOOL_TEMPLATES, type SchoolStatus, type SchoolTemplate } from '../schemas/school.schema.js';
 import { MEMBER_STATUSES, type MemberStatus } from '../schemas/school-member.schema.js';
 
 /** What creating a school needs, at sign-up or later. The subdomain rules are checked by the service. */
@@ -44,6 +44,7 @@ export class UpdateSchoolDto {
   @IsOptional() @ValidateNested() @Type(() => SchoolSocialsDto) socials?: SchoolSocialsDto;
   @IsOptional() @IsString() @Length(1, 8) emoji?: string;
   @IsOptional() @Matches(/^#[0-9a-fA-F]{6}$/, { message: 'Use a colour like #2563eb' }) primaryColor?: string;
+  @IsOptional() @IsIn(SCHOOL_TEMPLATES) template?: SchoolTemplate;
 }
 
 export class CheckSubdomainQueryDto {

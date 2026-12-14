@@ -6,6 +6,10 @@ import { ImageRef, ImageRefSchema } from '../../uploads/upload.schema.js';
 export const SCHOOL_STATUSES = ['pending', 'active', 'suspended'] as const;
 export type SchoolStatus = (typeof SCHOOL_STATUSES)[number];
 
+/** The look of the school's public site; every template shows the same pages. */
+export const SCHOOL_TEMPLATES = ['classic', 'smart', 'prestige', 'playful'] as const;
+export type SchoolTemplate = (typeof SCHOOL_TEMPLATES)[number];
+
 @Schema({ _id: false })
 export class SchoolSocials {
   @Prop({ trim: true }) instagram?: string;
@@ -50,6 +54,7 @@ export class School {
   /** Wide banner at the top of the school's site. */
   @Prop({ type: ImageRefSchema, default: null }) cover: ImageRef | null;
   @Prop({ default: '#2563eb', match: /^#[0-9a-fA-F]{6}$/ }) primaryColor: string;
+  @Prop({ type: String, enum: SCHOOL_TEMPLATES, default: 'classic' }) template: SchoolTemplate;
   @Prop({ type: SchoolJoinCodeSchema, default: () => ({}) }) joinCode: SchoolJoinCode;
   createdAt: Date;
   updatedAt: Date;

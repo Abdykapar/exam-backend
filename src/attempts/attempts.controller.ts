@@ -33,8 +33,10 @@ export class AttemptsController {
   constructor(private service: AttemptsService) {}
 
   /** Guests enter a password-protected exam with their name; returns a token for this exam only. */
+  // Per IP: students on one network (or one mobile carrier address) join together,
+  // but it checks the exam password, so it stays limited
   @Public()
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @HttpCode(200)
   @Post('exams/:id/join')
   join(

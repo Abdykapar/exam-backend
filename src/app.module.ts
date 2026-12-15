@@ -3,7 +3,8 @@ import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { JwtModule } from '@nestjs/jwt';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { UserThrottlerGuard } from './common/guards/throttler.guard.js';
 import { UsersModule } from './users/users.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { CategoriesModule } from './categories/categories.module.js';
@@ -37,7 +38,8 @@ import { ResponseInterceptor } from './common/interceptors/response.interceptor.
         signOptions: { expiresIn: Number(c.get('JWT_EXPIRES_IN', 604800)) },
       }),
     }),
-    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }]),
+    // Per user when signed in, else per IP (see UserThrottlerGuard)
+    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 300 }]),
     UsersModule,
     AuthModule,
     CategoriesModule,
@@ -60,7 +62,7 @@ import { ResponseInterceptor } from './common/interceptors/response.interceptor.
       }),
     },
     // Guards run in this order: rate limit → authenticate → authorize
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: UserThrottlerGuard },
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
     { provide: APP_FILTER, useClass: AllExceptionsFilter },

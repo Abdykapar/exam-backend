@@ -8,6 +8,10 @@ async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   const config = app.get(ConfigService);
 
+  // Caddy on the same machine forwards the client's address in X-Forwarded-For.
+  // Without this every request looks like it comes from 127.0.0.1, and rate
+  // limits would be shared by all users at once.
+  app.set('trust proxy', 'loopback');
   app.setGlobalPrefix('api');
   app.enableCors({
     origin: config.get<string>('CLIENT_URL', 'http://localhost:3000'),

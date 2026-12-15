@@ -95,6 +95,9 @@ describe('Overlapping requests on one attempt (e2e)', () => {
     const stored = await attempts().findById(attemptId).lean();
     expect(stored!.answers.map((a) => a.selectedIndex)).toEqual([0, 0, 0, 0]);
     expect(stored!.answersRev).toBe(200);
+    // The exam room gets it, to tell whether its own copy is newer
+    const view = await http().get(`/api/attempts/${attemptId}`).set(auth(token)).expect(200);
+    expect(view.body.data.attempt.answersRev).toBe(200);
   });
 
   it('grades the answers that are stored when saves and submits overlap', async () => {

@@ -19,6 +19,8 @@ export function toTakingView(a: AttemptDocument) {
       startedAt: a.startedAt,
       expiresAt: a.expiresAt,
       answers: a.answers,
+      /** Lets the client tell whether its own copy of the answers is newer. */
+      answersRev: a.answersRev ?? 0,
       totalQuestions: a.totalQuestions,
       proctoring: a.proctoring,
       violationCount: a.violationCount,

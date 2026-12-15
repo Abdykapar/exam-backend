@@ -16,7 +16,6 @@ import {
 } from './schemas/attempt.schema.js';
 import {
   Exam,
-  ExamDocument,
   perQuestionDuration,
   resultVisibility,
   windowError,
@@ -52,6 +51,11 @@ import {
   type ClientInfo,
 } from '../proctoring/proctoring.service.js';
 import type { JwtUser } from '../common/types.js';
+import { createExamCache } from '../exams/exam-cache.js';
+
+/** A published exam as read for joining and starting. Shared between requests: don't modify. */
+type PublishedExam = Omit<Exam, 'questions'> & { _id: Types.ObjectId; questions: Question[] };
+const publishedExams = createExamCache<PublishedExam | null>();
 
 /** Guest sessions only need to last through one exam. */
 const GUEST_TOKEN_TTL_S = 24 * 60 * 60;
@@ -87,7 +91,7 @@ export class AttemptsService {
     if (closed) throw new ForbiddenException(closed);
     const user = await this.findOrCreateGuest(exam, dto);
     const token = await this.jwt.signAsync(
-      { sub: user.id, role: user.role, exam: exam.id },
+      { sub: user.id, role: user.role, exam: String(exam._id) },
       { expiresIn: GUEST_TOKEN_TTL_S },
     );
     return { token, data: { user } };
@@ -98,8 +102,8 @@ export class AttemptsService {
    * around the attempt limit by joining again. They also get back to an
    * unfinished attempt after losing their session.
    */
-  private async findOrCreateGuest(exam: ExamDocument, dto: JoinExamDto) {
-    const key = guestKey(exam.id, dto.firstName, dto.lastName);
+  private async findOrCreateGuest(exam: PublishedExam, dto: JoinExamDto) {
+    const key = guestKey(String(exam._id), dto.firstName, dto.lastName);
     let user = await this.users.findOne({ guestKey: key });
     if (!user) {
       try {
@@ -164,7 +168,7 @@ export class AttemptsService {
         throw new ForbiddenException('You have used all attempts for this exam');
       }
       const questions = buildSnapshot(
-        exam.questions.map((q) => q.toObject<Question>()),
+        exam.questions,
         exam,
       );
       // With a question bank, per-question time depends on which questions were picked
@@ -428,9 +432,9 @@ export class AttemptsService {
   }
 
   /** Password-protected exams: guests got in via join; others need the password, except the exam's owner and admins. */
-  private assertCanEnter(exam: ExamDocument, user: JwtUser, password?: string) {
+  private assertCanEnter(exam: PublishedExam, user: JwtUser, password?: string) {
     if (!exam.accessPassword) return;
-    if (user.exam === exam.id) return;
+    if (user.exam === String(exam._id)) return;
     if (user.role === Role.Admin || exam.instructor.equals(user.sub)) return;
     if (!passwordMatches(password, exam.accessPassword)) {
       throw new ForbiddenException(
@@ -440,7 +444,9 @@ export class AttemptsService {
   }
 
   private async getPublished(examId: string) {
-    const exam = await this.exams.findOne({ _id: examId, isPublished: true });
+    const exam = await publishedExams.get(examId, () =>
+      this.exams.findOne({ _id: examId, isPublished: true }).lean<PublishedExam>().exec(),
+    );
     if (!exam) throw new NotFoundException('Exam not found');
     return exam;
   }

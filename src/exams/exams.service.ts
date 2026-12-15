@@ -20,6 +20,7 @@ import {
   UpdateExamDto,
 } from './dto/exam.dto.js';
 import { toPublicExam } from './exam.mapper.js';
+import { createExamCache } from './exam-cache.js';
 import { isCodeClash, newExamCode, normalizeExamCode } from './exam-code.js';
 import { escapeRegex } from '../common/utils.js';
 import { Role } from '../users/schemas/user.schema.js';
@@ -32,6 +33,9 @@ import {
 } from '../schools/school-access.js';
 
 const PAGE_SIZE = 12;
+
+/** The public exam page: every student in a class opens it at once. */
+const examPages = createExamCache<ReturnType<typeof toPublicExam> | null>();
 
 /** The instructor's id, whether or not the field was populated (or the user deleted). */
 const authorId = (v: unknown): Types.ObjectId =>
@@ -143,13 +147,16 @@ export class ExamsService implements OnModuleInit {
   }
 
   async getPublished(id: string) {
-    const exam = await this.exams
-      .findOne({ _id: id, isPublished: true })
-      .populate('category', 'name slug emoji')
-      .populate('instructor', 'firstName lastName bio avatar')
-      .lean();
+    const exam = await examPages.get(id, async () => {
+      const found = await this.exams
+        .findOne({ _id: id, isPublished: true })
+        .populate('category', 'name slug emoji')
+        .populate('instructor', 'firstName lastName bio avatar')
+        .lean();
+      return found ? toPublicExam(found) : null;
+    });
     if (!exam) throw new NotFoundException('Exam not found');
-    return { data: { exam: toPublicExam(exam) } };
+    return { data: { exam } };
   }
 
   // ---------- instructor ----------

@@ -2,6 +2,7 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 import { Question, QuestionSchema } from './question.schema.js';
 import { newExamCode } from '../exam-code.js';
+import { forgetExam } from '../exam-cache.js';
 
 export const DIFFICULTIES = ['Beginner', 'Intermediate', 'Advanced'] as const;
 
@@ -147,4 +148,12 @@ ExamSchema.pre('validate', function () {
   }
   this.accessPassword = (this.accessPassword ?? '').trim();
   if (!this.code) this.code = newExamCode();
+});
+
+// Edits go through documents: drop cached copies so they show at once (see exam-cache.ts)
+ExamSchema.post('save', function () {
+  forgetExam(String(this._id));
+});
+ExamSchema.post('deleteOne', { document: true, query: false }, function () {
+  forgetExam(String(this._id));
 });

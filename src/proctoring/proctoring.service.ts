@@ -199,9 +199,13 @@ export class ProctoringService {
       return this.state(current ?? attempt);
     }
     if (counted && updated.violationCount >= updated.proctoring.maxViolations) {
-      // Graded from the last autosave
-      updated.set(finishedFields(updated, AttemptStatus.AutoSubmitted));
-      await updated.save();
+      // Graded from the last autosave; only if nothing else finished it first
+      const done = await this.attempts.findOneAndUpdate(
+        { _id: updated._id, status: AttemptStatus.InProgress },
+        { $set: finishedFields(updated, AttemptStatus.AutoSubmitted), $inc: { __v: 1 } },
+        { returnDocument: 'after' },
+      );
+      return this.state(done ?? (await this.attempts.findById(updated._id)) ?? updated);
     }
     return this.state(updated);
   }

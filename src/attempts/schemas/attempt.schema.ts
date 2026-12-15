@@ -53,6 +53,8 @@ export class Attempt {
 
   // Progress
   @Prop({ type: [AttemptAnswerSchema], default: [] }) answers: AttemptAnswer[];
+  /** The client's number for the stored answers; an older save never replaces a newer one. */
+  @Prop() answersRev?: number;
   @Prop({
     type: String,
     enum: AttemptStatus,

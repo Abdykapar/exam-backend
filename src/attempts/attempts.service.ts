@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { JwtService } from '@nestjs/jwt';
-import { Model, Types } from 'mongoose';
+import { Model, Types, type QueryFilter } from 'mongoose';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import {
   Attempt,
@@ -210,10 +210,18 @@ export class AttemptsService {
     dto: SaveAnswersDto,
     client: ClientInfo = {},
   ) {
-    const attempt = await this.getOwn(id, userId);
+    let attempt = await this.getOwn(id, userId);
     await this.assertOpen(attempt);
-    attempt.answers = this.acceptAnswers(attempt, dto);
-    await attempt.save();
+    const answers = this.acceptAnswers(attempt, dto);
+    const where = attempt.perQuestionTiming ? { currentQuestion: attempt.currentQuestion } : {};
+    if (!(await this.writeAnswers(attempt, answers, dto.rev, where))) {
+      // Another request got there first: it finished the attempt, moved to the
+      // next question, or saved newer answers (then this save is simply dropped)
+      attempt = await this.getOwn(id, userId);
+      if (attempt.status !== AttemptStatus.InProgress) {
+        throw new ConflictException('This attempt is already submitted');
+      }
+    }
     // After saving, so an auto-submit triggered here grades these answers
     const proctoring = await this.proctoring.checkHeartbeatGap(attempt, client);
     return {
@@ -236,25 +244,34 @@ export class AttemptsService {
     dto: NextQuestionDto,
     client: ClientInfo = {},
   ) {
-    const attempt = await this.getOwn(id, userId);
+    let attempt = await this.getOwn(id, userId);
     if (!attempt.perQuestionTiming) {
       throw new BadRequestException('This exam does not use per-question timing');
     }
-    if (attempt.status !== AttemptStatus.InProgress || (await this.refresh(attempt))) {
+    if (attempt.status !== AttemptStatus.InProgress) {
       return { data: await this.resultView(attempt) };
     }
+    const ended = await this.refresh(attempt);
+    if (ended) return { data: await this.resultView(ended) };
     if (dto.index === attempt.currentQuestion) {
-      attempt.answers = this.acceptAnswers(attempt, dto);
-      startQuestion(attempt, attempt.currentQuestion + 1, new Date());
-      await attempt.save();
+      const answers = this.acceptAnswers(attempt, dto);
+      const from = attempt.currentQuestion;
+      startQuestion(attempt, from + 1, new Date());
+      // Only from the question it was read at: a double click moves on once
+      const timer = this.timerFields(attempt);
+      if (!(await this.writeAnswers(attempt, answers, undefined, { currentQuestion: from }, timer))) {
+        attempt = await this.getOwn(id, userId);
+        if (attempt.status !== AttemptStatus.InProgress) {
+          return { data: await this.resultView(attempt) };
+        }
+      }
     }
     const gap = await this.proctoring.checkHeartbeatGap(attempt, client);
     if (gap && gap.status !== AttemptStatus.InProgress) {
       return { data: await this.resultView(await this.getOwn(id, userId)) };
     }
     if (allQuestionsDone(attempt)) {
-      await this.finish(attempt, false);
-      return { data: await this.resultView(attempt) };
+      return { data: await this.resultView(await this.finish(attempt, false)) };
     }
     return { data: toTakingView(attempt) };
   }
@@ -269,28 +286,31 @@ export class AttemptsService {
     if (attempt.status !== AttemptStatus.InProgress) {
       return { data: await this.resultView(attempt) }; // idempotent
     }
-    if (await this.refresh(attempt)) return { data: await this.resultView(attempt) };
+    const ended = await this.refresh(attempt);
+    if (ended) return { data: await this.resultView(ended) };
     const late = this.isExpired(attempt);
-    // Late submissions are graded from the last autosave
+    // Late submissions are graded from the last autosave. If this write loses to
+    // another request, finish() below grades whatever is stored.
     if (!late) {
-      attempt.answers = this.acceptAnswers(attempt, dto);
-      await attempt.save();
+      const answers = this.acceptAnswers(attempt, dto);
+      const where = attempt.perQuestionTiming ? { currentQuestion: attempt.currentQuestion } : {};
+      await this.writeAnswers(attempt, answers, dto.rev, where);
     }
     // Log a final unexplained gap for the teacher; it may also hit the limit
     const gap = await this.proctoring.checkHeartbeatGap(attempt, client);
     if (gap && gap.status !== AttemptStatus.InProgress) {
       return { data: await this.resultView(await this.getOwn(id, userId)) };
     }
-    await this.finish(attempt, late || !!dto.timedOut);
-    return { data: await this.resultView(attempt) };
+    return { data: await this.resultView(await this.finish(attempt, late || !!dto.timedOut)) };
   }
 
   async findOne(id: string, userId: string) {
     const attempt = await this.getOwn(id, userId);
-    if (attempt.status === AttemptStatus.InProgress && !(await this.refresh(attempt))) {
-      return { data: toTakingView(attempt) };
+    if (attempt.status !== AttemptStatus.InProgress) {
+      return { data: await this.resultView(attempt) };
     }
-    return { data: await this.resultView(attempt) };
+    const ended = await this.refresh(attempt);
+    return { data: ended ? await this.resultView(ended) : toTakingView(attempt) };
   }
 
   async listMine(userId: string) {
@@ -337,16 +357,61 @@ export class AttemptsService {
 
   /**
    * Applies the clock to an in-progress attempt: skips questions whose time ran
-   * out and finishes the attempt once time is up. Returns true if it finished.
+   * out and finishes the attempt once time is up. Returns the finished attempt,
+   * or null while it is still open.
    */
-  private async refresh(attempt: AttemptDocument): Promise<boolean> {
+  private async refresh(attempt: AttemptDocument): Promise<AttemptDocument | null> {
+    const from = attempt.currentQuestion;
     const moved = catchUp(attempt);
     if (allQuestionsDone(attempt) || this.isExpired(attempt)) {
-      await this.finish(attempt, true);
-      return true;
+      return this.finish(attempt, true);
     }
-    if (moved) await attempt.save();
-    return false;
+    if (moved) {
+      // The same clock gives the same result, so losing this race changes nothing
+      await this.attempts.updateOne(
+        { _id: attempt._id, status: AttemptStatus.InProgress, currentQuestion: from },
+        { $set: this.timerFields(attempt) },
+      );
+    }
+    return null;
+  }
+
+  /**
+   * Stores answers in one conditional update instead of read-modify-save, so
+   * requests that overlap can't fail on each other. Writes only while the attempt
+   * is open and matches `where`, and never over answers from a later client save.
+   * Bumps the version so a finish() running at the same time regrades.
+   * Returns false when nothing was written.
+   */
+  private async writeAnswers(
+    attempt: AttemptDocument,
+    answers: Attempt['answers'],
+    rev: number | undefined,
+    where: QueryFilter<Attempt> = {},
+    set: Partial<Attempt> = {},
+  ) {
+    const res = await this.attempts.updateOne(
+      {
+        _id: attempt._id,
+        status: AttemptStatus.InProgress,
+        ...where,
+        ...(rev != null && { $or: [{ answersRev: null }, { answersRev: { $lt: rev } }] }),
+      },
+      {
+        $set: { ...set, answers, ...(rev != null && { answersRev: rev }) },
+        $inc: { __v: 1 },
+      },
+    );
+    if (!res.matchedCount) return false;
+    attempt.answers = answers;
+    attempt.set('__v', (attempt.__v ?? 0) + 1);
+    return true;
+  }
+
+  private timerFields(a: AttemptDocument): Partial<Attempt> {
+    return a.perQuestionTiming
+      ? { currentQuestion: a.currentQuestion, questionStartedAt: a.questionStartedAt, expiresAt: a.expiresAt }
+      : {};
   }
 
   private async assertOpen(attempt: AttemptDocument) {
@@ -380,14 +445,27 @@ export class AttemptsService {
     return exam;
   }
 
-  private async finish(attempt: AttemptDocument, timedOut: boolean) {
-    attempt.set(
-      finishedFields(
-        attempt,
-        timedOut ? AttemptStatus.TimedOut : AttemptStatus.Submitted,
-      ),
-    );
-    await attempt.save();
+  /**
+   * Grades and closes the attempt, only if its answers are still the ones graded
+   * (same version). If a save landed meanwhile it regrades from the stored answers;
+   * if another request already finished it, that result stands and is returned.
+   */
+  private async finish(attempt: AttemptDocument, timedOut: boolean): Promise<AttemptDocument> {
+    const status = timedOut ? AttemptStatus.TimedOut : AttemptStatus.Submitted;
+    for (let i = 0; i < 5; i++) {
+      catchUp(attempt);
+      const done = await this.attempts.findOneAndUpdate(
+        { _id: attempt._id, status: AttemptStatus.InProgress, __v: attempt.__v ?? 0 },
+        { $set: { ...finishedFields(attempt, status), ...this.timerFields(attempt) }, $inc: { __v: 1 } },
+        { returnDocument: 'after' },
+      );
+      if (done) return done;
+      const current = await this.attempts.findById(attempt._id);
+      if (!current) throw new NotFoundException('Attempt not found');
+      if (current.status !== AttemptStatus.InProgress) return current;
+      attempt = current;
+    }
+    throw new ConflictException('The attempt is busy, please try again');
   }
 
   private isExpired(a: AttemptDocument) {

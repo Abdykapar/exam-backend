@@ -25,6 +25,8 @@ export class SaveAnswersDto {
   @ValidateNested({ each: true })
   @Type(() => AnswerDto)
   answers: AnswerDto[];
+  /** Grows with every save from the client; saves that arrive late are ignored. */
+  @IsOptional() @IsInt() @Min(0) rev?: number;
 }
 
 export class SubmitAttemptDto extends SaveAnswersDto {

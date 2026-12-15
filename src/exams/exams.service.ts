@@ -3,7 +3,9 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
+  OnModuleInit,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
@@ -18,6 +20,7 @@ import {
   UpdateExamDto,
 } from './dto/exam.dto.js';
 import { toPublicExam } from './exam.mapper.js';
+import { isCodeClash, newExamCode, normalizeExamCode } from './exam-code.js';
 import { escapeRegex } from '../common/utils.js';
 import { Role } from '../users/schemas/user.schema.js';
 import type { JwtUser } from '../common/types.js';
@@ -35,13 +38,70 @@ const authorId = (v: unknown): Types.ObjectId =>
   v instanceof Types.ObjectId ? v : ((v as { _id?: Types.ObjectId } | null)?._id ?? new Types.ObjectId());
 
 @Injectable()
-export class ExamsService {
+export class ExamsService implements OnModuleInit {
+  private readonly log = new Logger(ExamsService.name);
+
   constructor(
     @InjectModel(Exam.name) private exams: Model<Exam>,
     @InjectModel(Category.name) private categories: Model<Category>,
     @InjectModel(Attempt.name) private attempts: Model<Attempt>,
     private access: SchoolAccessService,
   ) {}
+
+  /** Exams made before codes existed get one at startup (without holding it up). */
+  onModuleInit() {
+    this.backfillCodes().catch((err) => this.log.error(`Could not give exams codes: ${err}`));
+  }
+
+  async backfillCodes() {
+    const missing = await this.exams.find({ code: null }, { _id: 1 }).lean();
+    for (const { _id } of missing) {
+      for (let i = 0; i < 5; i++) {
+        try {
+          await this.exams.updateOne({ _id, code: null }, { $set: { code: newExamCode() } });
+          break;
+        } catch (err) {
+          if (!isCodeClash(err)) throw err;
+        }
+      }
+    }
+    return missing.length;
+  }
+
+  /**
+   * A published exam by its short code, password (link-only) exams included: the
+   * password is still asked for on the exam page.
+   */
+  async findByCode(input: string) {
+    const code = normalizeExamCode(input);
+    const exam = code
+      ? await this.exams.findOne({ code, isPublished: true }, { title: 1, accessPassword: 1 }).lean()
+      : null;
+    if (!exam) throw new NotFoundException('No exam with this code');
+    return {
+      data: { exam: { _id: exam._id, title: exam.title, requiresPassword: !!exam.accessPassword } },
+    };
+  }
+
+  /** Replaces the code, e.g. after it was shared too widely. The old one stops working. */
+  async newCode(id: string, user: JwtUser) {
+    const exam = await this.getEditable(id, user);
+    exam.code = newExamCode();
+    await this.saveWithCode(exam);
+    return { data: { code: exam.code } };
+  }
+
+  /** Saves, picking another code if the random one is already taken. */
+  private async saveWithCode(exam: ExamDocument) {
+    for (let i = 0; ; i++) {
+      try {
+        return await exam.save();
+      } catch (err) {
+        if (!isCodeClash(err) || i >= 4) throw err;
+        exam.code = newExamCode();
+      }
+    }
+  }
 
   // ---------- public ----------
 
@@ -154,6 +214,7 @@ export class ExamsService {
       createdAt: _c,
       updatedAt: _u,
       __v: _v,
+      code: _code,
       questions,
       title,
       ...fields
@@ -169,7 +230,7 @@ export class ExamsService {
       enrolledCount: 0,
       rating: 0,
     });
-    await copy.save();
+    await this.saveWithCode(copy);
     return { data: { exam: copy } };
   }
 
@@ -190,7 +251,7 @@ export class ExamsService {
       isPublished: false,
     });
     this.assertSettings(exam);
-    await exam.save();
+    await this.saveWithCode(exam);
     return { data: { exam } };
   }
 

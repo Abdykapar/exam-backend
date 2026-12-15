@@ -10,6 +10,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { ExamsService } from './exams.service.js';
 import {
   CreateExamDto,
@@ -34,6 +35,14 @@ export class ExamsController {
   @Get('exams')
   list(@Query() q: ListExamsQueryDto) {
     return this.service.listPublished(q);
+  }
+
+  /** Find a published exam by the short code its teacher shared. Declared before exams/:id. */
+  @Public()
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Get('exams/by-code/:code')
+  byCode(@Param('code') code: string) {
+    return this.service.findByCode(code);
   }
 
   @Public()
@@ -72,6 +81,17 @@ export class ExamsController {
     @CurrentUser() u: JwtUser,
   ) {
     return this.service.duplicate(id, u, dto.owner);
+  }
+
+  /** Give the exam a new code; the old one stops working. */
+  @Roles(Role.Instructor, Role.Admin)
+  @HttpCode(200)
+  @Post('exams/:id/code')
+  newCode(
+    @Param('id', ParseObjectIdPipe) id: string,
+    @CurrentUser() u: JwtUser,
+  ) {
+    return this.service.newCode(id, u);
   }
 
   @Roles(Role.Instructor, Role.Admin)

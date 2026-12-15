@@ -8,7 +8,7 @@ import { Model } from 'mongoose';
 import request from 'supertest';
 import { AppModule } from '../src/app.module.js';
 import { MailService } from '../src/mail/mail.service.js';
-import { User } from '../src/users/schemas/user.schema.js';
+import { Role, User } from '../src/users/schemas/user.schema.js';
 
 describe('Changing the password (e2e)', () => {
   let app: INestApplication;
@@ -75,7 +75,7 @@ describe('Changing the password (e2e)', () => {
   });
 
   it('lets a Google-only account set its first password without a current one', async () => {
-    const u = await users.create({ firstName: 'G', lastName: 'User', email: 'g@test.com', googleId: 'g-1', emailVerified: true, role: 'student' });
+    const u = await users.create({ firstName: 'G', lastName: 'User', email: 'g@test.com', googleId: 'g-1', emailVerified: true, role: Role.Student });
     const token = await tokenFor(u);
 
     const me = await http().get('/api/auth/me').set(auth(token)).expect(200);
@@ -90,7 +90,7 @@ describe('Changing the password (e2e)', () => {
   });
 
   it('refuses guests', async () => {
-    const g = await users.create({ firstName: 'Guest', lastName: 'One', email: 'guest-1@guest.local', isGuest: true, role: 'student' });
+    const g = await users.create({ firstName: 'Guest', lastName: 'One', email: 'guest-1@guest.local', isGuest: true, role: Role.Student });
     await http().post('/api/auth/password/change').set(auth(await tokenFor(g))).send({ newPassword: 'guestpass1' }).expect(403);
   });
 

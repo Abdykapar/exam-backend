@@ -1,6 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Schema as MongooseSchema, Types } from 'mongoose';
 import { Question, QuestionSchema } from './question.schema.js';
+import { newExamCode } from '../exam-code.js';
 
 export const DIFFICULTIES = ['Beginner', 'Intermediate', 'Advanced'] as const;
 
@@ -20,6 +21,8 @@ export const ExamProctoringSchema = SchemaFactory.createForClass(ExamProctoring)
 @Schema({ timestamps: true })
 export class Exam {
   @Prop({ required: true, trim: true }) title: string;
+  /** Short code students type to find the exam (see exam-code.ts). Set on first save. */
+  @Prop({ type: String, unique: true, sparse: true }) code?: string;
   @Prop({ default: '' }) description: string;
   @Prop({
     type: MongooseSchema.Types.ObjectId,
@@ -143,4 +146,5 @@ ExamSchema.pre('validate', function () {
     this.duration = perQuestionDuration(slowest);
   }
   this.accessPassword = (this.accessPassword ?? '').trim();
+  if (!this.code) this.code = newExamCode();
 });

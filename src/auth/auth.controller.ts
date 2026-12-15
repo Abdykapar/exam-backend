@@ -8,6 +8,7 @@ import { GoogleLoginDto } from './dto/google-login.dto.js';
 import { ConfirmEmailDto, ForgotPasswordDto, ResetPasswordDto } from './dto/email-code.dto.js';
 import { localeFromCookie } from '../mail/templates.js';
 import { UpdateProfileDto } from './dto/update-profile.dto.js';
+import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { Public } from '../common/decorators/public.decorator.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import type { JwtUser } from '../common/types.js';
@@ -95,5 +96,13 @@ export class AuthController {
   @Patch('me')
   update(@CurrentUser() user: JwtUser, @Body() dto: UpdateProfileDto) {
     return this.auth.updateProfile(user.sub, dto);
+  }
+
+  /** Changes the signed-in user's password, or sets a first one on a Google-only account. */
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post('password/change')
+  changePassword(@CurrentUser() user: JwtUser, @Body() dto: ChangePasswordDto) {
+    return this.auth.changePassword(user.sub, dto);
   }
 }

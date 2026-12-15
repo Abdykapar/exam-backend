@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   ConflictException,
   HttpException,
   Injectable,
@@ -17,6 +18,7 @@ import { GoogleLoginDto } from './dto/google-login.dto.js';
 import { GoogleVerifier } from './google-verifier.js';
 import { LoginDto } from './dto/login.dto.js';
 import { UpdateProfileDto } from './dto/update-profile.dto.js';
+import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { ResetPasswordDto } from './dto/email-code.dto.js';
 import { CODE_TTL_MINUTES, CodePurpose, EmailCodesService } from './email-codes.service.js';
 import { MailService } from '../mail/mail.service.js';
@@ -220,10 +222,34 @@ export class AuthService {
     return this.issueToken(user);
   }
 
+  /** The user, and how they can sign in (the hashes themselves never leave the server). */
   async me(userId: string) {
-    const user = await this.users.findById(userId);
+    const user = await this.users.findById(userId).select('+password +googleId');
     if (!user) throw new NotFoundException('User not found');
-    return { data: { user } };
+    return { data: { user, account: { hasPassword: !!user.password, google: !!user.googleId } } };
+  }
+
+  /**
+   * A new password. Accounts that have one must give the current one; a Google-only account
+   * sets its first password (it is already signed in, and Google proved the email).
+   * Guests joined an exam by link and have no account to protect.
+   */
+  async changePassword(userId: string, dto: ChangePasswordDto) {
+    const user = await this.users.findById(userId).select('+password +googleId');
+    if (!user) throw new NotFoundException('User not found');
+    if (user.isGuest) throw new ForbiddenException('Guest accounts have no password. Create an account to set one.');
+    if (user.password) {
+      // 400, not 401: a wrong current password must not sign the user out
+      if (!dto.currentPassword || !(await bcrypt.compare(dto.currentPassword, user.password))) {
+        throw new BadRequestException('Your current password is incorrect');
+      }
+      if (await bcrypt.compare(dto.newPassword, user.password)) {
+        throw new BadRequestException('The new password is the same as the current one');
+      }
+    }
+    user.password = await bcrypt.hash(dto.newPassword, 10);
+    await user.save();
+    return { data: { user, account: { hasPassword: true, google: !!user.googleId } } };
   }
 
   async updateProfile(userId: string, dto: UpdateProfileDto) {

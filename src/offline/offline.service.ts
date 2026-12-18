@@ -34,6 +34,7 @@ import {
 } from '../exams/schemas/question.schema.js';
 import { OmrClient, RenderPayload } from './omr.client.js';
 import { buildResultsCsv } from './results-csv.js';
+import type { Locale } from '../common/i18n/locale.js';
 import { slugify } from '../common/utils.js';
 import { Role } from '../users/schemas/user.schema.js';
 import type { JwtUser } from '../common/types.js';
@@ -171,16 +172,16 @@ export class OfflineService {
 
   // ---------- exports ----------
 
-  async resultsCsv(id: string, user: JwtUser) {
+  async resultsCsv(id: string, user: JwtUser, locale: Locale = 'en') {
     const session = await this.getOwned(id, user);
     const sheets = await this.sheets.find({ session: session._id }).sort({ number: 1 }).lean();
     return {
       filename: `${slugify(session.name) || 'session'}-results.csv`,
-      csv: buildResultsCsv(session, sheets),
+      csv: buildResultsCsv(session, sheets, locale),
     };
   }
 
-  async pdf(id: string, user: JwtUser, kind: string, letter?: string) {
+  async pdf(id: string, user: JwtUser, kind: string, letter?: string, locale: Locale = 'en') {
     if (!PDF_KINDS.includes(kind as PdfKind)) {
       throw new BadRequestException(`kind must be one of: ${PDF_KINDS.join(', ')}`);
     }
@@ -190,6 +191,7 @@ export class OfflineService {
 
     const payload: RenderPayload = {
       kind: kind as PdfKind,
+      lang: locale,
       session: {
         id: session.id,
         name: session.name,

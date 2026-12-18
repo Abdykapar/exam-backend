@@ -7,6 +7,12 @@ import { AlbumDto, UpdateAlbumDto } from './dto/content.dto.js';
 import { UploadsService } from '../uploads/uploads.service.js';
 
 /** Photo albums. Only the owner manages them. */
+// "code" lets the web app stop a batch upload without reading the (translated) text
+const ALBUM_FULL = {
+  message: `An album holds up to ${MAX_ALBUM_PHOTOS} photos. Start a new album.`,
+  code: 'album_full',
+};
+
 @Injectable()
 export class AlbumsService {
   constructor(
@@ -75,7 +81,7 @@ export class AlbumsService {
   async addPhoto(userId: string, id: string, file: { buffer: Buffer } | undefined, caption = '') {
     const { m, album } = await this.owned(userId, id);
     if (album.photos.length >= MAX_ALBUM_PHOTOS) {
-      throw new BadRequestException(`An album holds up to ${MAX_ALBUM_PHOTOS} photos. Start a new album.`);
+      throw new BadRequestException(ALBUM_FULL);
     }
     const image = await this.uploads.saveImage(m.school, userId, 'gallery', file);
     // $push, so photos uploaded at the same time don't overwrite each other
@@ -86,7 +92,7 @@ export class AlbumsService {
     );
     if (!updated) {
       await this.uploads.remove(image.upload);
-      throw new BadRequestException(`An album holds up to ${MAX_ALBUM_PHOTOS} photos. Start a new album.`);
+      throw new BadRequestException(ALBUM_FULL);
     }
     return { data: { photo: updated.photos[updated.photos.length - 1] } };
   }

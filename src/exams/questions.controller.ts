@@ -25,6 +25,8 @@ import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { ParseObjectIdPipe } from '../common/pipes/parse-object-id.pipe.js';
 import { Role } from '../users/schemas/user.schema.js';
 import type { JwtUser } from '../common/types.js';
+import { Lang, type Locale } from '../common/i18n/locale.js';
+import { translate } from '../common/i18n/translate.js';
 
 @ApiTags('questions')
 @ApiBearerAuth()
@@ -57,13 +59,17 @@ export class QuestionsController {
   @UseInterceptors(
     FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024, files: 1 } }),
   )
-  importDocx(
+  async importDocx(
     @Param('id', ParseObjectIdPipe) id: string,
     @UploadedFile() file: { buffer: Buffer } | undefined,
     @CurrentUser() u: JwtUser,
+    @Lang() lang: Locale,
   ) {
     if (!file) throw new BadRequestException('Choose a .docx file to upload');
-    return this.service.importDocx(id, file.buffer, u);
+    const { data } = await this.service.importDocx(id, file.buffer, u);
+    const tr = <T extends { message: string }>(list: T[]) =>
+      list.map((e) => ({ ...e, message: translate(e.message, lang) }));
+    return { data: { ...data, errors: tr(data.errors), warnings: tr(data.warnings) } };
   }
 
   @Put('reorder')

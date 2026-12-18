@@ -23,6 +23,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { ParseObjectIdPipe } from '../common/pipes/parse-object-id.pipe.js';
 import { Role } from '../users/schemas/user.schema.js';
 import type { JwtUser } from '../common/types.js';
+import { Lang, type Locale } from '../common/i18n/locale.js';
 
 const attachment = (filename: string) => `attachment; filename="${filename}"`;
 
@@ -87,8 +88,12 @@ export class OfflineController {
   }
 
   @Get(':id/results.csv')
-  async csv(@Param('id', ParseObjectIdPipe) id: string, @CurrentUser() u: JwtUser) {
-    const { filename, csv } = await this.service.resultsCsv(id, u);
+  async csv(
+    @Param('id', ParseObjectIdPipe) id: string,
+    @CurrentUser() u: JwtUser,
+    @Lang() lang: Locale,
+  ) {
+    const { filename, csv } = await this.service.resultsCsv(id, u, lang);
     return new StreamableFile(Buffer.from(csv, 'utf8'), {
       type: 'text/csv; charset=utf-8',
       disposition: attachment(filename),
@@ -102,8 +107,9 @@ export class OfflineController {
     @Param('kind') kind: string,
     @Query() q: PdfQueryDto,
     @CurrentUser() u: JwtUser,
+    @Lang() lang: Locale,
   ) {
-    const { filename, pdf } = await this.service.pdf(id, u, kind, q.variant);
+    const { filename, pdf } = await this.service.pdf(id, u, kind, q.variant, lang);
     return new StreamableFile(pdf, { type: 'application/pdf', disposition: attachment(filename) });
   }
 }

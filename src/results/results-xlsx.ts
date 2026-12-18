@@ -1,14 +1,50 @@
 import type { Fill, Worksheet } from 'exceljs';
 import type { ExamResults, Mark } from './results.service.js';
+import type { Locale } from '../common/i18n/locale.js';
 
 const LETTERS = 'ABCDEF';
 
-const STATUS_LABELS: Record<string, string> = {
-  in_progress: 'In progress',
-  submitted: 'Submitted',
-  timed_out: 'Timed out',
-  auto_submitted: 'Auto-submitted',
-};
+const LABELS = {
+  en: {
+    results: 'Results', questions: 'Questions',
+    student: 'Student', email: 'Email', attempt: 'Attempt', status: 'Status',
+    started: 'Started', submitted: 'Submitted', time: 'Time (min)', score: 'Score %',
+    correct: 'Correct', total: 'Total', passed: 'Passed', violations: 'Violations',
+    q: 'Q', guest: 'guest', yes: 'Yes', no: 'No', summary: '% correct / average',
+    question: 'Question', type: 'Type', answer: 'Correct answer', points: 'Points',
+    pct: '% correct', multiple: 'Multiple', single: 'Single',
+    statuses: {
+      in_progress: 'In progress', submitted: 'Submitted',
+      timed_out: 'Timed out', auto_submitted: 'Auto-submitted',
+    },
+  },
+  ru: {
+    results: 'Результаты', questions: 'Вопросы',
+    student: 'Ученик', email: 'Почта', attempt: 'Попытка', status: 'Статус',
+    started: 'Начало', submitted: 'Сдано', time: 'Время (мин)', score: 'Балл %',
+    correct: 'Верно', total: 'Всего', passed: 'Сдал', violations: 'Нарушения',
+    q: 'В', guest: 'гость', yes: 'Да', no: 'Нет', summary: '% верных / средний',
+    question: 'Вопрос', type: 'Тип', answer: 'Правильный ответ', points: 'Баллы',
+    pct: '% верных', multiple: 'Несколько', single: 'Один',
+    statuses: {
+      in_progress: 'Идёт', submitted: 'Сдано',
+      timed_out: 'Время вышло', auto_submitted: 'Отправлено автоматически',
+    },
+  },
+  ky: {
+    results: 'Натыйжалар', questions: 'Суроолор',
+    student: 'Окуучу', email: 'Почта', attempt: 'Аракет', status: 'Абалы',
+    started: 'Башталды', submitted: 'Тапшырылды', time: 'Убакыт (мүн)', score: 'Упай %',
+    correct: 'Туура', total: 'Бардыгы', passed: 'Өттү', violations: 'Бузуулар',
+    q: 'С', guest: 'конок', yes: 'Ооба', no: 'Жок', summary: '% туура / орточо',
+    question: 'Суроо', type: 'Түрү', answer: 'Туура жооп', points: 'Упай',
+    pct: '% туура', multiple: 'Бир нече', single: 'Бирөө',
+    statuses: {
+      in_progress: 'Жүрүүдө', submitted: 'Тапшырылды',
+      timed_out: 'Убакыт бүттү', auto_submitted: 'Автоматтык түрдө тапшырылды',
+    },
+  },
+} as const;
 
 const fill = (argb: string): Fill => ({
   type: 'pattern',
@@ -49,7 +85,9 @@ function styleHeader(sheet: Worksheet) {
 export async function buildResultsXlsx(
   results: ExamResults,
   tzOffsetMinutes: number,
+  locale: Locale = 'en',
 ): Promise<Buffer> {
+  const L = LABELS[locale];
   // Loaded on demand: exceljs is large and only needed for exports
   const { default: ExcelJS } = await import('exceljs');
   const wb = new ExcelJS.Workbook();
@@ -64,33 +102,33 @@ export async function buildResultsXlsx(
   const finished = rows.filter((r) => r.status !== 'in_progress');
 
   // ----- Results -----
-  const sheet = wb.addWorksheet('Results');
+  const sheet = wb.addWorksheet(L.results);
   sheet.columns = [
     { header: '#', key: 'n', width: 5 },
-    { header: 'Student', key: 'name', width: 26 },
-    { header: 'Email', key: 'email', width: 26 },
-    { header: 'Attempt', key: 'attempt', width: 8 },
-    { header: 'Status', key: 'status', width: 14 },
+    { header: L.student, key: 'name', width: 26 },
+    { header: L.email, key: 'email', width: 26 },
+    { header: L.attempt, key: 'attempt', width: 8 },
+    { header: L.status, key: 'status', width: 14 },
     {
-      header: 'Started',
+      header: L.started,
       key: 'started',
       width: 17,
       style: { numFmt: 'yyyy-mm-dd hh:mm' },
     },
     {
-      header: 'Submitted',
+      header: L.submitted,
       key: 'submitted',
       width: 17,
       style: { numFmt: 'yyyy-mm-dd hh:mm' },
     },
-    { header: 'Time (min)', key: 'time', width: 10, style: { numFmt: '0.0' } },
-    { header: 'Score %', key: 'score', width: 9 },
-    { header: 'Correct', key: 'correct', width: 8 },
-    { header: 'Total', key: 'total', width: 7 },
-    { header: 'Passed', key: 'passed', width: 8 },
-    { header: 'Violations', key: 'violations', width: 10 },
+    { header: L.time, key: 'time', width: 10, style: { numFmt: '0.0' } },
+    { header: L.score, key: 'score', width: 9 },
+    { header: L.correct, key: 'correct', width: 8 },
+    { header: L.total, key: 'total', width: 7 },
+    { header: L.passed, key: 'passed', width: 8 },
+    { header: L.violations, key: 'violations', width: 10 },
     ...questions.map((_, i) => ({
-      header: `Q${i + 1}`,
+      header: `${L.q}${i + 1}`,
       key: `q${i}`,
       width: 5,
     })),
@@ -100,17 +138,17 @@ export async function buildResultsXlsx(
     const done = r.status !== 'in_progress';
     const row = sheet.addRow({
       n: i + 1,
-      name: r.student.name + (r.student.isGuest ? ' (guest)' : ''),
+      name: r.student.name + (r.student.isGuest ? ` (${L.guest})` : ''),
       email: r.student.email,
       attempt: r.attemptNumber,
-      status: STATUS_LABELS[r.status] ?? r.status,
+      status: L.statuses[r.status as keyof typeof L.statuses] ?? r.status,
       started: local(r.startedAt),
       submitted: local(r.submittedAt),
       time: done ? Math.round((r.timeTakenSeconds / 60) * 10) / 10 : null,
       score: done ? r.score : null,
       correct: done ? r.correctCount : null,
       total: r.totalQuestions,
-      passed: done ? (r.passed ? 'Yes' : 'No') : null,
+      passed: done ? (r.passed ? L.yes : L.no) : null,
       violations: r.violationCount,
       ...Object.fromEntries(
         r.marks.map((m, qi) => [`q${qi}`, m == null ? null : MARK_VALUE[m]]),
@@ -142,7 +180,7 @@ export async function buildResultsXlsx(
       finished.reduce((s, r) => s + r.score, 0) / finished.length,
     );
     const summary = sheet.addRow({
-      name: '% correct / average',
+      name: L.summary,
       score: avg,
       ...Object.fromEntries(questions.map((_, qi) => [`q${qi}`, pct(qi)])),
     });
@@ -157,14 +195,14 @@ export async function buildResultsXlsx(
   };
 
   // ----- Questions -----
-  const qs = wb.addWorksheet('Questions');
+  const qs = wb.addWorksheet(L.questions);
   qs.columns = [
     { header: '#', key: 'n', width: 5 },
-    { header: 'Question', key: 'text', width: 60 },
-    { header: 'Type', key: 'type', width: 10 },
-    { header: 'Correct answer', key: 'answer', width: 40 },
-    { header: 'Points', key: 'points', width: 8 },
-    { header: '% correct', key: 'pct', width: 10 },
+    { header: L.question, key: 'text', width: 60 },
+    { header: L.type, key: 'type', width: 10 },
+    { header: L.answer, key: 'answer', width: 40 },
+    { header: L.points, key: 'points', width: 8 },
+    { header: L.pct, key: 'pct', width: 10 },
   ];
   questions.forEach((q, i) => {
     const idx =
@@ -176,7 +214,7 @@ export async function buildResultsXlsx(
     const row = qs.addRow({
       n: i + 1,
       text: q.text,
-      type: q.type === 'multiple' ? 'Multiple' : 'Single',
+      type: q.type === 'multiple' ? L.multiple : L.single,
       answer: idx.map((k) => `${LETTERS[k]}) ${q.options[k]}`).join('; '),
       points: q.points,
       pct: pct(i),

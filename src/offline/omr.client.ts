@@ -6,6 +6,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import type { QuestionType } from '../exams/schemas/question.schema.js';
 import type { PdfKind } from './dto/offline.dto.js';
+import type { Locale } from '../common/i18n/locale.js';
 
 export interface RenderQuestion {
   text: string;
@@ -18,6 +19,8 @@ export interface RenderQuestion {
 
 export interface RenderPayload {
   kind: PdfKind;
+  /** Language of the printed text (headings, instructions) */
+  lang: Locale;
   session: {
     id: string;
     name: string;

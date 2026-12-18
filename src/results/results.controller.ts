@@ -20,6 +20,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { ParseObjectIdPipe } from '../common/pipes/parse-object-id.pipe.js';
 import { Role } from '../users/schemas/user.schema.js';
 import type { JwtUser } from '../common/types.js';
+import { Lang, type Locale } from '../common/i18n/locale.js';
 
 export class XlsxQueryDto {
   /** Date#getTimezoneOffset() of the browser, in minutes. */
@@ -64,8 +65,9 @@ export class ResultsController {
     @Param('id', ParseObjectIdPipe) id: string,
     @Query() q: XlsxQueryDto,
     @CurrentUser() u: JwtUser,
+    @Lang() lang: Locale,
   ) {
-    const { buffer, filename } = await this.service.xlsx(id, u, q.tz);
+    const { buffer, filename } = await this.service.xlsx(id, u, q.tz, lang);
     return new StreamableFile(buffer, {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       // ASCII fallback, plus the UTF-8 name for titles in other alphabets

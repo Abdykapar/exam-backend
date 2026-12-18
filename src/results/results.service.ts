@@ -12,6 +12,7 @@ import type {
 import type { JwtUser } from '../common/types.js';
 import { escapeRegex } from '../common/utils.js';
 import { buildResultsXlsx } from './results-xlsx.js';
+import type { Locale } from '../common/i18n/locale.js';
 
 /** How a student did on one question. null: the question wasn't in that attempt (added later). */
 export type Mark = 'correct' | 'wrong' | 'blank' | null;
@@ -338,9 +339,9 @@ export class ResultsService {
   }
 
   /** tzOffset: the browser's Date#getTimezoneOffset(), so times match the teacher's clock. */
-  async xlsx(examId: string, user: JwtUser, tzOffset = 0) {
+  async xlsx(examId: string, user: JwtUser, tzOffset = 0, locale: Locale = 'en') {
     const results = await this.results(examId, user);
-    const buffer = await buildResultsXlsx(results, tzOffset);
+    const buffer = await buildResultsXlsx(results, tzOffset, locale);
     const base =
       results.exam.title
         .replace(/[^\p{L}\p{N}]+/gu, '-')
